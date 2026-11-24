@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import '../models/noise_reading.dart';
-import '../utils/acoustic_math.dart';
+import '../../core/utils/acoustic_math.dart';
 
 /// Service simulator telemetri ESP32 untuk pengujian lokal/demo sebelum hardware live
 class DummyTelemetryService {

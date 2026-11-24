@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/app_providers.dart';
-import '../../models/node_device.dart';
-import '../../theme/app_theme.dart';
-import '../../utils/formatters.dart';
+import '../../data/models/node_device.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
 
 /// Layar Tab 4: Manajemen Node Perangkat & Pengaturan Sistem (FR-5)
 class NodesScreen extends ConsumerWidget {

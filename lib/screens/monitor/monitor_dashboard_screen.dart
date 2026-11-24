@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/app_providers.dart';
-import '../../models/noise_reading.dart';
-import '../../models/node_device.dart';
-import '../../widgets/acoustic_metric_card.dart';
-import '../../widgets/sparkline_widget.dart';
-import '../../theme/app_theme.dart';
+import '../../data/models/noise_reading.dart';
+import '../../data/models/node_device.dart';
+import '../../core/widgets/acoustic_metric_card.dart';
+import '../../core/widgets/sparkline_widget.dart';
+import '../../core/theme/app_theme.dart';
 
 /// Layar Tab 1: Dashboard Monitoring Real-Time (FR-2)
 class MonitorDashboardScreen extends ConsumerStatefulWidget {

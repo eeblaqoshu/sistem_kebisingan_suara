@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'config/app_constants.dart';
-import 'theme/app_theme.dart';
+import 'core/config/app_constants.dart';
+import 'core/theme/app_theme.dart';
 import 'screens/main_navigation_screen.dart';
 
 void main() async {

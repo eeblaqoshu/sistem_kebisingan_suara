@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import '../../models/measurement_session.dart';
-import '../../models/session_report.dart';
-import '../../models/session_event.dart';
-import '../../models/noise_reading.dart';
-import '../../services/export_service.dart';
-import '../../theme/app_theme.dart';
-import '../../utils/formatters.dart';
+import '../../data/models/measurement_session.dart';
+import '../../data/models/session_report.dart';
+import '../../data/models/session_event.dart';
+import '../../data/models/noise_reading.dart';
+import '../../data/services/export_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
 
 /// Layar Tampilan Lengkap Laporan Akhir Sesi 9 Bagian Wajib (FR-8)
 class ReportDetailScreen extends StatefulWidget {

@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
-import '../models/measurement_session.dart';
-import '../widgets/active_session_banner.dart';
+import '../data/models/measurement_session.dart';
+import '../core/widgets/active_session_banner.dart';
 import 'monitor/monitor_dashboard_screen.dart';
 import 'map/spatial_map_screen.dart';
 import 'chart/noise_trend_screen.dart';
 import 'nodes/nodes_screen.dart';
 import 'session/start_session_screen.dart';
 import 'report/report_detail_screen.dart';
-import '../theme/app_theme.dart';
+import '../core/theme/app_theme.dart';
 
 /// Layar Navigasi Utama dengan Persistent ActiveSessionBanner
 class MainNavigationScreen extends ConsumerStatefulWidget {

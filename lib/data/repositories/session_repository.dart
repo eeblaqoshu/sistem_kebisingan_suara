@@ -4,8 +4,8 @@ import '../models/measurement_session.dart';
 import '../models/session_event.dart';
 import '../models/session_report.dart';
 import '../models/noise_reading.dart';
-import '../utils/acoustic_math.dart';
-import '../utils/auto_conclusion.dart';
+import '../../core/utils/acoustic_math.dart';
+import '../../core/utils/auto_conclusion.dart';
 
 /// Repository manajemen sesi pengukuran, event timeline, dan kalkulasi laporan 9 bagian
 class SessionRepository {

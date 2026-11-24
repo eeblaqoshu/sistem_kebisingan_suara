@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/app_providers.dart';
-import '../../theme/app_theme.dart';
-import '../../utils/formatters.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
 
 /// Layar Tab 3: Grafik Tren Kebisingan fl_chart (FR-4)
 class NoiseTrendScreen extends ConsumerStatefulWidget {
