@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../models/noise_reading.dart';
+import '../../data/models/noise_reading.dart';
 import '../theme/app_theme.dart';
 
 /// Mini chart sparkline untuk deret waktu 10-30 menit terakhir

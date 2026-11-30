@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:geolocator/geolocator.dart';
-import '../config/app_constants.dart';
+import '../../core/config/app_constants.dart';
 
 /// Status ketersediaan lokasi GPS perangkat
 enum LocationStatus {

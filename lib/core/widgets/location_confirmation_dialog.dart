@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../services/location_service.dart';
+import '../../data/services/location_service.dart';
 import '../theme/app_theme.dart';
 
 /// Menampilkan dialog konfirmasi jika GPS perangkat mati atau izin lokasi belum diberikan

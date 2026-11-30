@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geoleq_application/services/location_service.dart';
-import 'package:geoleq_application/widgets/location_confirmation_dialog.dart';
+import 'package:geoleq_application/data/services/location_service.dart';
+import 'package:geoleq_application/core/widgets/location_confirmation_dialog.dart';
 
 void main() {
   testWidgets('showLocationConfirmationDialog displays serviceDisabled message',

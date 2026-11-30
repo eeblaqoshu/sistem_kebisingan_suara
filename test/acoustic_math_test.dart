@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:geoleq_application/utils/acoustic_math.dart';
-import 'package:geoleq_application/utils/auto_conclusion.dart';
+import 'package:geoleq_application/core/utils/acoustic_math.dart';
+import 'package:geoleq_application/core/utils/auto_conclusion.dart';
 
 void main() {
   group('AcousticMath Tests', () {

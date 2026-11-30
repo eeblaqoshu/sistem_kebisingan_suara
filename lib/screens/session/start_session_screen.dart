@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/app_providers.dart';
-import '../../theme/app_theme.dart';
+import '../../core/theme/app_theme.dart';
 
 /// Dialog/Layar Mulai Sesi Baru (FR-6)
 class StartSessionDialog extends ConsumerStatefulWidget {

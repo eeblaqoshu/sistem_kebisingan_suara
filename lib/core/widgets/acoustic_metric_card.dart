@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../models/noise_reading.dart';
+import '../../data/models/noise_reading.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import 'category_badge.dart';

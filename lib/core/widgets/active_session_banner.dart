@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/measurement_session.dart';
+import '../../data/models/measurement_session.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 

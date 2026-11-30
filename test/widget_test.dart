@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geoleq_application/main.dart';
-import 'package:geoleq_application/services/dummy_telemetry_service.dart';
+import 'package:geoleq_application/data/services/dummy_telemetry_service.dart';
 
 void main() {
   tearDown(() {

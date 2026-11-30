@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
-import '../config/app_constants.dart';
+import '../../core/config/app_constants.dart';
 
 /// Layanan reverse geocoding OpenStreetMap Nominatim dengan rate limiter (maks 1 req/s)
 class NominatimService {

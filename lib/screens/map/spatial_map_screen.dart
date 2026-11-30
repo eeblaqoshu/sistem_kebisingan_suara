@@ -3,16 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
-import '../../config/app_constants.dart';
+import '../../core/config/app_constants.dart';
 import '../../providers/app_providers.dart';
-import '../../models/location_point.dart';
-import '../../services/nominatim_service.dart';
-import '../../services/location_service.dart';
-import '../../widgets/location_confirmation_dialog.dart';
-import '../../theme/app_theme.dart';
-import '../../utils/formatters.dart';
-import '../../widgets/category_badge.dart';
-import '../../widgets/osm_attribution.dart';
+import '../../data/models/location_point.dart';
+import '../../data/services/nominatim_service.dart';
+import '../../data/services/location_service.dart';
+import '../../core/widgets/location_confirmation_dialog.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/widgets/category_badge.dart';
+import '../../core/widgets/osm_attribution.dart';
 
 /// Layar Tab 2: Peta Spasial OpenStreetMap (FR-3)
 class SpatialMapScreen extends ConsumerStatefulWidget {
