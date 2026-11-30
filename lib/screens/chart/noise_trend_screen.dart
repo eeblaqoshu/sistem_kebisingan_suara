@@ -29,14 +29,14 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Grafik Tren Kebisingan', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Grafik Tren Kebisingan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Kontrol Rentang Waktu
+            // Kontrol Rentang Waktu Responsif
             Center(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -55,7 +55,7 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
             ),
             const SizedBox(height: 12),
 
-            // Legenda Ambang Batas dengan Wrap agar tidak overflow
+            // Legenda Ambang Batas Menggunakan Wrap agar tidak overflow
             Wrap(
               spacing: 12,
               runSpacing: 6,
@@ -201,11 +201,13 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                     children: [
                       const Icon(Icons.history, size: 16, color: AppTheme.primaryBlue),
                       const SizedBox(width: 8),
-                      Text(
-                        'Kejadian Terakhir: ${events.last.title}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      Expanded(
+                        child: Text(
+                          'Kejadian Terakhir: ${events.last.title}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ],
                   ),

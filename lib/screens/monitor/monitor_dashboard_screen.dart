@@ -56,29 +56,34 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Monitoring Real-Time', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Monitoring Real-Time', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         actions: [
-          // Selector Node Perangkat
+          // Selector Node Perangkat dibatasi maxWidth agar tidak memotong title di layar sempit
           Padding(
             padding: const EdgeInsets.only(right: 12),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: selectedNode,
-                icon: const Icon(Icons.arrow_drop_down, color: AppTheme.primaryBlue),
-                items: nodes.map((n) {
-                  return DropdownMenuItem<String>(
-                    value: n.deviceId,
-                    child: Text(
-                      n.deviceId,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    ref.read(selectedNodeIdProvider.notifier).setNode(val);
-                  }
-                },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 160),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  isDense: true,
+                  value: selectedNode,
+                  icon: const Icon(Icons.arrow_drop_down, color: AppTheme.primaryBlue),
+                  items: nodes.map((n) {
+                    return DropdownMenuItem<String>(
+                      value: n.deviceId,
+                      child: Text(
+                        n.deviceId,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      ref.read(selectedNodeIdProvider.notifier).setNode(val);
+                    }
+                  },
+                ),
               ),
             ),
           ),
@@ -112,7 +117,12 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Lmax Periode', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                            const Text(
+                              'Lmax Periode',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                            ),
                             const SizedBox(height: 4),
                             FittedBox(
                               fit: BoxFit.scaleDown,
@@ -139,7 +149,12 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Anomali TinyML', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                            const Text(
+                              'Anomali TinyML',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                            ),
                             const SizedBox(height: 4),
                             FittedBox(
                               fit: BoxFit.scaleDown,
@@ -199,10 +214,14 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                   ),
                   title: Text(
                     currentNode?.locationName ?? 'Lokasi Belum Ditentukan',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
                   subtitle: Text(
                     currentNode?.notes ?? 'ESP32 Node Standby',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12),
                   ),
                   trailing: const Icon(Icons.chevron_right),

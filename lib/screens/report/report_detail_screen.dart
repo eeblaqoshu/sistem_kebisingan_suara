@@ -219,6 +219,9 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
               children: [
                 Expanded(
                   child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                    ),
                     onPressed: () {
                       ExportService.exportReportPdf(
                         session: widget.session,
@@ -236,6 +239,9 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                    ),
                     onPressed: () {
                       ExportService.exportReadingsCsv(
                         session: widget.session,
@@ -278,7 +284,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
 
   Widget _buildRow(String label, String value, {bool isBold = false, Color? highlightColor}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

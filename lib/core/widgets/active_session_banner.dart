@@ -96,13 +96,14 @@ class _ActiveSessionBannerState extends ConsumerState<ActiveSessionBanner> {
                 children: [
                   ElevatedButton.icon(
                     onPressed: widget.onAddEventPressed,
-                    icon: const Icon(Icons.note_add, size: 16),
+                    icon: const Icon(Icons.note_add, size: 14),
                     label: const Text('Catat', style: TextStyle(fontSize: 12)),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.white,
                       foregroundColor: AppTheme.darkBlue,
-                      minimumSize: const Size(36, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      minimumSize: const Size(36, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -111,8 +112,9 @@ class _ActiveSessionBannerState extends ConsumerState<ActiveSessionBanner> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.redHigh,
                       foregroundColor: Colors.white,
-                      minimumSize: const Size(36, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      minimumSize: const Size(36, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                     child: const Text('Akhiri', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                   ),

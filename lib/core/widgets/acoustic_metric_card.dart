@@ -105,25 +105,25 @@ class AcousticMetricCard extends StatelessWidget {
                   Text(
                     Formatters.formatDb(leq),
                     style: TextStyle(
-                      fontSize: 54,
+                      fontSize: 48,
                       fontWeight: FontWeight.w900,
                       color: color,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   const Text(
                     'dBA',
                     style: TextStyle(
-                      fontSize: 22,
+                      fontSize: 20,
                       fontWeight: FontWeight.bold,
                       color: AppTheme.textMuted,
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   trendIcon,
-                  const SizedBox(width: 16),
-                  CategoryBadge(category: category, fontSize: 14),
+                  const SizedBox(width: 14),
+                  CategoryBadge(category: category, fontSize: 13),
                 ],
               ),
             ),
@@ -144,6 +144,8 @@ class AcousticMetricCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         'ANOMALI TINYML: ${reading!.anomalyType.toUpperCase()}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -160,13 +162,18 @@ class AcousticMetricCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Pembaruan: ${Formatters.formatRelativeTime(reading?.ts ?? 0)}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                Expanded(
+                  child: Text(
+                    'Pembaruan: ${Formatters.formatRelativeTime(reading?.ts ?? 0)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   'ID: ${reading?.deviceId ?? '-'}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textMuted, fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted, fontWeight: FontWeight.w600),
                 ),
               ],
             ),

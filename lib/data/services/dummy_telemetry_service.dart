@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import '../models/noise_reading.dart';
 import '../../core/utils/acoustic_math.dart';
+import 'location_service.dart';
 
 /// Service simulator telemetri ESP32 untuk pengujian lokal/demo sebelum hardware live
 class DummyTelemetryService {
@@ -17,7 +18,7 @@ class DummyTelemetryService {
   double _currentLeq = 62.5;
   int _counter = 0;
 
-  // Koordinat acuan (Polines Tembalang)
+  // Koordinat acuan fallback jika GPS HP tidak tersedia
   final double _baseLat = -7.052012;
   final double _baseLng = 110.435412;
 
@@ -43,10 +44,21 @@ class DummyTelemetryService {
         _currentLeq = 82.0 + (_random.nextDouble() * 8.0); // Lonjakan tajam
       }
 
-      // Simulasi GPS Fix (95% fix, sesekali no fix untuk uji ketahanan)
-      final bool gpsFix = _counter % 25 != 0;
-      final double lat = gpsFix ? _baseLat + ((_random.nextDouble() - 0.5) * 0.002) : 0.0;
-      final double lng = gpsFix ? _baseLng + ((_random.nextDouble() - 0.5) * 0.002) : 0.0;
+      // Prioritaskan lokasi GPS asli dari hardware handphone pengguna
+      final locationService = LocationService();
+      final bool hasRealGps = locationService.hasValidGps;
+      final bool gpsFix = hasRealGps || (_counter % 25 != 0);
+
+      double lat;
+      double lng;
+
+      if (hasRealGps) {
+        lat = locationService.currentLatitude;
+        lng = locationService.currentLongitude;
+      } else {
+        lat = gpsFix ? _baseLat + ((_random.nextDouble() - 0.5) * 0.002) : 0.0;
+        lng = gpsFix ? _baseLng + ((_random.nextDouble() - 0.5) * 0.002) : 0.0;
+      }
 
       final roundedLeq = (math.pow(10, 1) * _currentLeq).round() / 10.0;
       final category = AcousticMath.categorizeDb(roundedLeq);

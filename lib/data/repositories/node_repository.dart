@@ -6,11 +6,11 @@ import '../models/node_device.dart';
 class NodeRepository {
   final FirebaseFirestore? firestore;
 
-  // In-memory fallback untuk testing lokal
+  // In-memory fallback untuk testing lokal (1 perangkat ESP32)
   final List<NodeDevice> _mockNodes = [
     NodeDevice(
       deviceId: 'NODE_POLINES_01',
-      name: 'Node Survei Utama 01',
+      name: 'Node ESP32 GeoLeq',
       locationName: 'Gerbang Utama Polines Tembalang',
       calibGain: 1.0,
       calibOffset: -1.2,
@@ -19,18 +19,6 @@ class NodeRepository {
       isOnline: true,
       rssi: -62,
       uptimeSec: 3640,
-    ),
-    NodeDevice(
-      deviceId: 'NODE_POLINES_02',
-      name: 'Node Laboratorium Elektro 02',
-      locationName: 'Gedung Tata Niaga / Elektro',
-      calibGain: 1.05,
-      calibOffset: 0.5,
-      notes: 'Uji kebisingan ruang kuliah',
-      locationPointId: 'loc_polines_lab',
-      isOnline: false,
-      rssi: -78,
-      uptimeSec: 120,
     ),
   ];
 
