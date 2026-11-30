@@ -9,6 +9,7 @@ import 'chart/noise_trend_screen.dart';
 import 'nodes/nodes_screen.dart';
 import 'session/start_session_screen.dart';
 import 'report/report_detail_screen.dart';
+import 'report/report_history_screen.dart';
 import '../data/services/location_service.dart';
 import '../core/widgets/location_confirmation_dialog.dart';
 import '../core/theme/app_theme.dart';
@@ -22,8 +23,6 @@ class MainNavigationScreen extends ConsumerStatefulWidget {
 }
 
 class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
-  int _currentIndex = 0;
-
   @override
   void initState() {
     super.initState();
@@ -41,11 +40,13 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
     SpatialMapScreen(),
     NoiseTrendScreen(),
     NodesScreen(),
+    ReportHistoryScreen(),
   ];
 
   @override
   Widget build(BuildContext context) {
     final activeSession = ref.watch(activeSessionProvider);
+    final currentIndex = ref.watch(navigationIndexProvider);
 
     return Scaffold(
       body: Column(
@@ -57,21 +58,18 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
               onEndSessionPressed: () => _confirmEndSession(context, activeSession),
               onAddEventPressed: () => _showAddEventDialog(context),
             ),
-          Expanded(child: _screens[_currentIndex]),
+          Expanded(child: _screens[currentIndex]),
         ],
       ),
       floatingActionButton: activeSession == null
-          ? FloatingActionButton.extended(
+          ? _ExpandableStartSessionFab(
               onPressed: () => _showStartSessionDialog(context),
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('Mulai Sesi', style: TextStyle(fontWeight: FontWeight.bold)),
-              backgroundColor: AppTheme.primaryBlue,
-              foregroundColor: Colors.white,
             )
           : null,
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentIndex,
-        onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
+        selectedIndex: currentIndex,
+        onDestinationSelected: (idx) =>
+            ref.read(navigationIndexProvider.notifier).setIndex(idx),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.speed_outlined),
@@ -92,6 +90,11 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
             icon: Icon(Icons.devices_outlined),
             selectedIcon: Icon(Icons.devices),
             label: 'Perangkat',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.assignment_outlined),
+            selectedIcon: Icon(Icons.assignment),
+            label: 'Laporan',
           ),
         ],
       ),
@@ -118,12 +121,14 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const SizedBox(height: 6),
                 TextField(
                   controller: titleCtrl,
                   decoration: const InputDecoration(
                     labelText: 'Kejadian (e.g. Bus Trans Semarang melintas)',
                   ),
                 ),
+                const SizedBox(height: 14),
                 TextField(
                   controller: noteCtrl,
                   decoration: const InputDecoration(
@@ -191,6 +196,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                     );
 
                 await ref.read(activeSessionProvider.notifier).endSession();
+                ref.invalidate(reportHistoryProvider);
 
                 if (!context.mounted) return;
                 Navigator.push(
@@ -210,6 +216,94 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Tombol Mulai Sesi ringkas (hanya ikon play) yang melebar saat disentuh atau di-hover
+class _ExpandableStartSessionFab extends StatefulWidget {
+  final VoidCallback onPressed;
+
+  const _ExpandableStartSessionFab({required this.onPressed});
+
+  @override
+  State<_ExpandableStartSessionFab> createState() =>
+      _ExpandableStartSessionFabState();
+}
+
+class _ExpandableStartSessionFabState
+    extends State<_ExpandableStartSessionFab> {
+  bool _isHovered = false;
+  bool _isPressed = false;
+
+  bool get _isExpanded => _isHovered || _isPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: Listener(
+        onPointerDown: (_) => setState(() => _isPressed = true),
+        onPointerUp: (_) => setState(() => _isPressed = false),
+        onPointerCancel: (_) => setState(() => _isPressed = false),
+        child: Tooltip(
+          message: 'Mulai Sesi',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: widget.onPressed,
+              borderRadius: BorderRadius.circular(28),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                height: 54,
+                padding: EdgeInsets.symmetric(
+                  horizontal: _isExpanded ? 18 : 15,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryBlue,
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.darkBlue.withValues(alpha: 0.35),
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      child: _isExpanded
+                          ? const Padding(
+                              padding: EdgeInsets.only(left: 8),
+                              child: Text(
+                                'Mulai Sesi',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

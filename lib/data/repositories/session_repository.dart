@@ -4,27 +4,32 @@ import '../models/measurement_session.dart';
 import '../models/session_event.dart';
 import '../models/session_report.dart';
 import '../models/noise_reading.dart';
+import '../services/mysql_database_service.dart';
 import '../../core/utils/acoustic_math.dart';
 import '../../core/utils/auto_conclusion.dart';
 
 /// Repository manajemen sesi pengukuran, event timeline, dan kalkulasi laporan 9 bagian
 class SessionRepository {
   final FirebaseFirestore? firestore;
+  final MysqlDatabaseService? mysqlService;
 
   MeasurementSession? _activeSession;
   final List<SessionEvent> _activeEvents = [];
   final List<MeasurementSession> _sessionHistory = [];
   final Map<String, SessionReport> _reportsMap = {};
+  final List<SavedReportBundle> _localReportBundles = [];
+  String? _lastDbError;
 
   // Debounce state untuk auto category change
   String? _lastCategory;
   int _lastCategoryChangeTs = 0;
   double _lastRecordedLeq = 0.0;
 
-  SessionRepository({this.firestore});
+  SessionRepository({this.firestore, this.mysqlService});
 
   MeasurementSession? get activeSession => _activeSession;
   List<SessionEvent> get activeEvents => List.unmodifiable(_activeEvents);
+  String? get lastDbError => _lastDbError;
 
   /// Memulai sesi baru (Dibatasi maksimal 1 sesi aktif per node)
   Future<MeasurementSession> startSession({
@@ -287,9 +292,26 @@ class SessionRepository {
       createdAt: DateTime.now().toUtc().toIso8601String(),
     );
 
+    final bundle = SavedReportBundle(
+      session: currentSession,
+      report: report,
+      events: List<SessionEvent>.from(_activeEvents),
+      readings: List<NoiseReading>.from(readings),
+    );
+
     _sessionHistory.insert(0, currentSession);
     _reportsMap[currentSession.id] = report;
+    _localReportBundles.insert(0, bundle);
     _activeSession = null;
+
+    if (mysqlService != null) {
+      try {
+        await mysqlService!.saveSessionReportBundle(bundle);
+        _lastDbError = null;
+      } catch (e) {
+        _lastDbError = e.toString();
+      }
+    }
 
     if (Firebase.apps.isNotEmpty && firestore != null) {
       try {
@@ -302,6 +324,73 @@ class SessionRepository {
     }
 
     return report;
+  }
+
+  /// Mengambil daftar laporan analisis dari MySQL (fallback ke cache lokal jika MySQL belum terhubung)
+  Future<List<SavedReportBundle>> loadReportHistory() async {
+    if (mysqlService == null) {
+      return List.unmodifiable(_localReportBundles);
+    }
+    try {
+      final remoteBundles = await mysqlService!.fetchAllReports();
+      _lastDbError = null;
+      return remoteBundles;
+    } catch (e) {
+      _lastDbError = e.toString();
+      return List.unmodifiable(_localReportBundles);
+    }
+  }
+
+  /// Mengambil detail event & readings untuk satu laporan
+  Future<SavedReportBundle> loadReportDetails(SavedReportBundle summary) async {
+    if (summary.events.isNotEmpty || summary.readings.isNotEmpty || mysqlService == null) {
+      return summary;
+    }
+    try {
+      final detailed = await mysqlService!.fetchSessionDetails(summary);
+      _lastDbError = null;
+      return detailed;
+    } catch (e) {
+      _lastDbError = e.toString();
+      return summary;
+    }
+  }
+
+  /// Memperbarui kesimpulan peneliti pada MySQL dan cache lokal
+  Future<void> updateUserConclusion(String sessionId, String userConclusion) async {
+    final existing = _reportsMap[sessionId];
+    if (existing != null) {
+      _reportsMap[sessionId] = existing.copyWith(
+        userConclusion: userConclusion,
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+    }
+    final idx = _localReportBundles.indexWhere((b) => b.session.id == sessionId);
+    if (idx != -1) {
+      final b = _localReportBundles[idx];
+      _localReportBundles[idx] = SavedReportBundle(
+        session: b.session,
+        report: b.report.copyWith(
+          userConclusion: userConclusion,
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+        events: b.events,
+        readings: b.readings,
+      );
+    }
+    if (mysqlService != null) {
+      await mysqlService!.updateUserConclusion(sessionId, userConclusion);
+    }
+  }
+
+  /// Menghapus laporan dari MySQL dan cache lokal
+  Future<void> deleteReport(String sessionId) async {
+    _reportsMap.remove(sessionId);
+    _sessionHistory.removeWhere((s) => s.id == sessionId);
+    _localReportBundles.removeWhere((b) => b.session.id == sessionId);
+    if (mysqlService != null) {
+      await mysqlService!.deleteSessionReport(sessionId);
+    }
   }
 
   SessionReport? getReport(String sessionId) => _reportsMap[sessionId];

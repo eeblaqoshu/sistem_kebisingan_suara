@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/models/measurement_session.dart';
 import '../data/models/session_event.dart';
+import '../data/services/mysql_database_service.dart';
 import 'repository_providers.dart';
 
 // Active Session Notifier
@@ -49,4 +50,10 @@ final activeSessionProvider =
 final activeEventsProvider = Provider<List<SessionEvent>>((ref) {
   final repo = ref.watch(sessionRepoProvider);
   return repo.activeEvents;
+});
+
+// Riwayat Laporan Analisis dari MySQL (dan fallback cache lokal)
+final reportHistoryProvider = FutureProvider<List<SavedReportBundle>>((ref) async {
+  final repo = ref.watch(sessionRepoProvider);
+  return repo.loadReportHistory();
 });
