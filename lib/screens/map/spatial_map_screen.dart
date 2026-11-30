@@ -154,25 +154,28 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
           Positioned(
             top: 12,
             left: 12,
-            child: Card(
-              color: Colors.white.withValues(alpha: 0.92),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircleAvatar(radius: 5, backgroundColor: AppTheme.greenNormal),
-                    SizedBox(width: 4),
-                    Text('<55', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    SizedBox(width: 8),
-                    CircleAvatar(radius: 5, backgroundColor: AppTheme.yellowMedium),
-                    SizedBox(width: 4),
-                    Text('55-70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    SizedBox(width: 8),
-                    CircleAvatar(radius: 5, backgroundColor: AppTheme.redHigh),
-                    SizedBox(width: 4),
-                    Text('>70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ],
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Card(
+                color: Colors.white.withValues(alpha: 0.92),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircleAvatar(radius: 5, backgroundColor: AppTheme.greenNormal),
+                      SizedBox(width: 4),
+                      Text('<55', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      SizedBox(width: 8),
+                      CircleAvatar(radius: 5, backgroundColor: AppTheme.yellowMedium),
+                      SizedBox(width: 4),
+                      Text('55-70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                      SizedBox(width: 8),
+                      CircleAvatar(radius: 5, backgroundColor: AppTheme.redHigh),
+                      SizedBox(width: 4),
+                      Text('>70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -192,40 +195,48 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   void _showNodeReadingDetail(BuildContext context, dynamic reading) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Node: ${reading.deviceId}',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  CategoryBadge(category: reading.category),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Tingkat Kebisingan: ${Formatters.formatDb(reading.leqDba)} dBA',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-              Text('Waktu: ${Formatters.formatDateTime(reading.ts)}', style: const TextStyle(color: AppTheme.textMuted)),
-              Text('Koordinat: ${reading.latitude.toStringAsFixed(5)}, ${reading.longitude.toStringAsFixed(5)}'),
-              if (reading.isAnomaly) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'STATUS: Terdeteksi Anomali (${reading.anomalyType})',
-                  style: const TextStyle(color: AppTheme.purpleAnomaly, fontWeight: FontWeight.bold),
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Node: ${reading.deviceId}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    CategoryBadge(category: reading.category),
+                  ],
                 ),
+                const SizedBox(height: 12),
+                Text(
+                  'Tingkat Kebisingan: ${Formatters.formatDb(reading.leqDba)} dBA',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                Text('Waktu: ${Formatters.formatDateTime(reading.ts)}', style: const TextStyle(color: AppTheme.textMuted)),
+                Text('Koordinat: ${reading.latitude.toStringAsFixed(5)}, ${reading.longitude.toStringAsFixed(5)}'),
+                if (reading.isAnomaly) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'STATUS: Terdeteksi Anomali (${reading.anomalyType})',
+                    style: const TextStyle(color: AppTheme.purpleAnomaly, fontWeight: FontWeight.bold),
+                  ),
+                ],
+                const SizedBox(height: 16),
               ],
-              const SizedBox(height: 16),
-            ],
+            ),
           ),
         );
       },
@@ -235,22 +246,35 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   void _showLocationDetail(BuildContext context, LocationPoint loc) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(loc.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text(loc.address, style: const TextStyle(fontSize: 13, color: AppTheme.textMuted)),
-              const SizedBox(height: 8),
-              Text('Kategori: ${loc.category.toUpperCase()}'),
-              if (loc.notes.isNotEmpty) Text('Catatan: ${loc.notes}'),
-              const SizedBox(height: 16),
-            ],
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  loc.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  loc.address,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                ),
+                const SizedBox(height: 8),
+                Text('Kategori: ${loc.category.toUpperCase()}'),
+                if (loc.notes.isNotEmpty) Text('Catatan: ${loc.notes}'),
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
         );
       },

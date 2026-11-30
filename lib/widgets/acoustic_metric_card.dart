@@ -94,34 +94,38 @@ class AcousticMetricCard extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            // Angka Leq Utama tipografi besar tabular
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Text(
-                  Formatters.formatDb(leq),
-                  style: TextStyle(
-                    fontSize: 54,
-                    fontWeight: FontWeight.w900,
-                    color: color,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+            // Angka Leq Utama tipografi besar tabular (FittedBox mencegah overflow pada layar sempit)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    Formatters.formatDb(leq),
+                    style: TextStyle(
+                      fontSize: 48,
+                      fontWeight: FontWeight.w900,
+                      color: color,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  'dBA',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textMuted,
+                  const SizedBox(width: 6),
+                  const Text(
+                    'dBA',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textMuted,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                trendIcon,
-                const Spacer(),
-                CategoryBadge(category: category, fontSize: 14),
-              ],
+                  const SizedBox(width: 6),
+                  trendIcon,
+                  const SizedBox(width: 14),
+                  CategoryBadge(category: category, fontSize: 13),
+                ],
+              ),
             ),
 
             if (reading?.isAnomaly == true) ...[
@@ -140,6 +144,8 @@ class AcousticMetricCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         'ANOMALI TINYML: ${reading!.anomalyType.toUpperCase()}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -156,13 +162,18 @@ class AcousticMetricCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'Pembaruan: ${Formatters.formatRelativeTime(reading?.ts ?? 0)}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                Expanded(
+                  child: Text(
+                    'Pembaruan: ${Formatters.formatRelativeTime(reading?.ts ?? 0)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   'ID: ${reading?.deviceId ?? '-'}',
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textMuted, fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted, fontWeight: FontWeight.w600),
                 ),
               ],
             ),

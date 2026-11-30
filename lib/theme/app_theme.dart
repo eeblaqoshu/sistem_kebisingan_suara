@@ -105,58 +105,58 @@ class AppTheme {
         elevation: 0.5,
         centerTitle: false,
       ),
-      // Memastikan touch target minimal 48x48 dp
+      // Memastikan touch target minimal 48x48 dp namun proporsional
       materialTapTargetSize: MaterialTapTargetSize.padded,
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          minimumSize: const Size(44, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          minimumSize: const Size(44, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
         ),
       ),
-      // Tipografi tabular figures untuk desibel dan angka terukur
+      // Tipografi tabular figures untuk desibel dan angka terukur proporsional mobile
       textTheme: const TextTheme(
         displayLarge: TextStyle(
-          fontSize: 52,
+          fontSize: 44,
           fontWeight: FontWeight.bold,
           fontFeatures: [FontFeature.tabularFigures()],
           color: textDark,
         ),
         displayMedium: TextStyle(
-          fontSize: 40,
+          fontSize: 32,
           fontWeight: FontWeight.bold,
           fontFeatures: [FontFeature.tabularFigures()],
           color: textDark,
         ),
         headlineMedium: TextStyle(
-          fontSize: 24,
+          fontSize: 20,
           fontWeight: FontWeight.w700,
           color: textDark,
         ),
         titleMedium: TextStyle(
-          fontSize: 16,
+          fontSize: 15,
           fontWeight: FontWeight.w600,
           color: textDark,
         ),
         bodyLarge: TextStyle(
-          fontSize: 16,
+          fontSize: 15,
           color: textDark,
         ),
         bodyMedium: TextStyle(
-          fontSize: 14,
+          fontSize: 13,
           color: textMuted,
         ),
       ),

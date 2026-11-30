@@ -10,8 +10,8 @@ class CategoryBadge extends StatelessWidget {
   const CategoryBadge({
     super.key,
     required this.category,
-    this.fontSize = 13.0,
-    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    this.fontSize = 12.0,
+    this.padding = const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
   });
 
   @override

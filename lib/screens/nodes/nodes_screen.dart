@@ -55,37 +55,59 @@ class NodesScreen extends ConsumerWidget {
                             Expanded(
                               child: Text(
                                 node.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                               ),
                             ),
                             if (isSelected)
-                              const Chip(
-                                label: Text('Aktif Dipantau', style: TextStyle(fontSize: 10, color: Colors.white)),
-                                backgroundColor: AppTheme.primaryBlue,
-                                padding: EdgeInsets.zero,
+                              Padding(
+                                padding: const EdgeInsets.only(left: 6),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryBlue,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: const Text(
+                                    'Aktif Dipantau',
+                                    style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
                               ),
                           ],
                         ),
                         const SizedBox(height: 6),
                         Text('ID Perangkat: ${node.deviceId}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                        Text('Lokasi: ${node.locationName}', style: const TextStyle(fontSize: 12)),
+                        Text('Lokasi: ${node.locationName}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
                         Text('Kalibrasi: Gain ${node.calibGain}x, Offset ${node.calibOffset > 0 ? "+" : ""}${node.calibOffset} dBA',
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
                         if (node.rssi != null)
                           Text('Sinyal Wi-Fi: ${node.rssi} dBm | Uptime: ${Formatters.formatDurationSec(node.uptimeSec ?? 0)}',
                               style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
                         const Divider(height: 16),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 6,
                           children: [
                             OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 34),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
                               onPressed: () {
                                 ref.read(selectedNodeIdProvider.notifier).setNode(node.deviceId);
                               },
                               child: const Text('Pilih Node', style: TextStyle(fontSize: 12)),
                             ),
-                            const SizedBox(width: 8),
                             ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                minimumSize: const Size(0, 34),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
                               onPressed: () => _showEditCalibrationDialog(context, ref, node),
                               child: const Text('Kalibrasi', style: TextStyle(fontSize: 12)),
                             ),
@@ -168,20 +190,22 @@ class NodesScreen extends ConsumerWidget {
       builder: (dialogCtx) {
         return AlertDialog(
           title: Text('Kalibrasi ${node.deviceId}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: gainCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Calib Gain (Faktor Pengali)'),
-              ),
-              TextField(
-                controller: offsetCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Calib Offset (dBA)'),
-              ),
-            ],
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: gainCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Calib Gain (Faktor Pengali)'),
+                ),
+                TextField(
+                  controller: offsetCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Calib Offset (dBA)'),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(

@@ -52,7 +52,10 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
               isExpanded: true,
               value: _selectedNodeId,
               items: nodes.map((n) {
-                return DropdownMenuItem(value: n.deviceId, child: Text('${n.name} (${n.deviceId})'));
+                return DropdownMenuItem(
+                  value: n.deviceId,
+                  child: Text('${n.name} (${n.deviceId})', overflow: TextOverflow.ellipsis),
+                );
               }).toList(),
               onChanged: (val) => setState(() => _selectedNodeId = val),
             ),
@@ -62,7 +65,10 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
               isExpanded: true,
               value: _selectedLocationId,
               items: locations.map((loc) {
-                return DropdownMenuItem(value: loc.id, child: Text(loc.name));
+                return DropdownMenuItem(
+                  value: loc.id,
+                  child: Text(loc.name, overflow: TextOverflow.ellipsis),
+                );
               }).toList(),
               onChanged: (val) => setState(() => _selectedLocationId = val),
             ),
