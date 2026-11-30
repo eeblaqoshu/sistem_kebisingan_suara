@@ -13,11 +13,11 @@ class NodesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final nodesAsync = ref.watch(nodesStreamProvider);
     final settings = ref.watch(appSettingsProvider);
-    final selectedNode = ref.watch(selectedNodeIdProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Node & Pengaturan', style: TextStyle(fontWeight: FontWeight.bold)),
+      appBar: AppTheme.buildGradientAppBar(
+        title: 'Node & Pengaturan',
+        subtitle: 'Kalibrasi Sensor & Ambang Batas',
       ),
       body: nodesAsync.when(
         data: (nodes) {
@@ -25,78 +25,92 @@ class NodesScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(16),
             children: [
               const Text(
-                'Daftar Node ESP32 Terdaftar',
+                'Perangkat ESP32',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
 
-              ...nodes.map((node) {
-                final isSelected = node.deviceId == selectedNode;
-                return Card(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: isSelected ? AppTheme.primaryBlue : Colors.transparent,
-                      width: 2,
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+              if (nodes.isNotEmpty)
+                Builder(
+                  builder: (context) {
+                    final node = nodes.first;
+                    return Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(
+                          color: AppTheme.primaryBlue,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            CircleAvatar(
-                              radius: 6,
-                              backgroundColor: node.isOnline ? AppTheme.greenNormal : AppTheme.grayOffline,
+                            Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 6,
+                                  backgroundColor: node.isOnline ? AppTheme.greenNormal : AppTheme.grayOffline,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    node.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: node.isOnline ? AppTheme.greenNormal.withValues(alpha: 0.15) : Colors.grey.shade200,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: node.isOnline ? AppTheme.greenNormal : AppTheme.grayOffline,
+                                      width: 1,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    node.isOnline ? 'Terhubung' : 'Offline',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: node.isOnline ? AppTheme.greenNormal : AppTheme.grayOffline,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                node.name,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                            const SizedBox(height: 8),
+                            Text('ID Perangkat: ${node.deviceId}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                            Text('Lokasi: ${node.locationName}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                            Text('Kalibrasi: Gain ${node.calibGain}x, Offset ${node.calibOffset > 0 ? "+" : ""}${node.calibOffset} dBA',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            if (node.rssi != null)
+                              Text('Sinyal Wi-Fi: ${node.rssi} dBm | Uptime: ${Formatters.formatDurationSec(node.uptimeSec ?? 0)}',
+                                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                            const Divider(height: 16),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ElevatedButton.icon(
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                icon: const Icon(Icons.tune, size: 16),
+                                onPressed: () => _showEditCalibrationDialog(context, ref, node),
+                                label: const Text('Kalibrasi Sensor', style: TextStyle(fontSize: 12)),
                               ),
                             ),
-                            if (isSelected)
-                              const Chip(
-                                label: Text('Aktif Dipantau', style: TextStyle(fontSize: 10, color: Colors.white)),
-                                backgroundColor: AppTheme.primaryBlue,
-                                padding: EdgeInsets.zero,
-                              ),
                           ],
                         ),
-                        const SizedBox(height: 6),
-                        Text('ID Perangkat: ${node.deviceId}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                        Text('Lokasi: ${node.locationName}', style: const TextStyle(fontSize: 12)),
-                        Text('Kalibrasi: Gain ${node.calibGain}x, Offset ${node.calibOffset > 0 ? "+" : ""}${node.calibOffset} dBA',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                        if (node.rssi != null)
-                          Text('Sinyal Wi-Fi: ${node.rssi} dBm | Uptime: ${Formatters.formatDurationSec(node.uptimeSec ?? 0)}',
-                              style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
-                        const Divider(height: 16),
-                        Wrap(
-                          alignment: WrapAlignment.end,
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            OutlinedButton(
-                              onPressed: () {
-                                ref.read(selectedNodeIdProvider.notifier).setNode(node.deviceId);
-                              },
-                              child: const Text('Pilih Node', style: TextStyle(fontSize: 12)),
-                            ),
-                            ElevatedButton(
-                              onPressed: () => _showEditCalibrationDialog(context, ref, node),
-                              child: const Text('Kalibrasi', style: TextStyle(fontSize: 12)),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
+                      ),
+                    );
+                  },
+                ),
 
               const SizedBox(height: 24),
               const Text(

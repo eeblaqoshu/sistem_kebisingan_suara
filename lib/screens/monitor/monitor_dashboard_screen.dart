@@ -1,13 +1,19 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
+import '../../core/config/app_constants.dart';
 import '../../providers/app_providers.dart';
 import '../../data/models/noise_reading.dart';
-import '../../data/models/node_device.dart';
+import '../../data/services/location_service.dart';
+import '../../data/services/nominatim_service.dart';
 import '../../core/widgets/acoustic_metric_card.dart';
 import '../../core/widgets/sparkline_widget.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Layar Tab 1: Dashboard Monitoring Real-Time (FR-2)
+/// Mengusung konsep desain modern & sleek dengan kartu lokasi dinamis real-time
 class MonitorDashboardScreen extends ConsumerStatefulWidget {
   const MonitorDashboardScreen({super.key});
 
@@ -19,17 +25,104 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
   final List<NoiseReading> _recentReadings = [];
   double? _previousLeq;
 
+  // State untuk kartu lokasi dinamis realtime
+  String _currentLocationName = 'Memuat Lokasi...';
+  String _currentLocationDetail = 'Mencari sinyal GPS...';
+  double _currentLat = AppConstants.defaultLatitude;
+  double _currentLng = AppConstants.defaultLongitude;
+  double? _lastGeocodedLat;
+  double? _lastGeocodedLng;
+  bool _isGeocoding = false;
+  StreamSubscription? _locationSub;
+  final MapController _miniMapController = MapController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Inisialisasi pelacakan lokasi realtime
+    final initLat = LocationService().currentLatitude;
+    final initLng = LocationService().currentLongitude;
+    _updateDynamicLocation(initLat, initLng);
+
+    _locationSub = LocationService().positionStream.listen((pos) {
+      _updateDynamicLocation(pos.latitude, pos.longitude);
+    });
+  }
+
+  @override
+  void dispose() {
+    _locationSub?.cancel();
+    super.dispose();
+  }
+
+  void _updateDynamicLocation(double lat, double lng, {bool force = false}) async {
+    if (lat == 0 && lng == 0) return;
+
+    if (mounted && (_currentLat != lat || _currentLng != lng)) {
+      setState(() {
+        _currentLat = lat;
+        _currentLng = lng;
+      });
+      try {
+        _miniMapController.move(LatLng(lat, lng), 16.0);
+      } catch (_) {}
+    }
+
+    if (!force && _lastGeocodedLat != null && _lastGeocodedLng != null) {
+      final distLat = (lat - _lastGeocodedLat!).abs();
+      final distLng = (lng - _lastGeocodedLng!).abs();
+      // Lewati geocoding jika perpindahan kurang dari ~25 meter untuk menghemat kuota request
+      if (distLat < 0.00025 &&
+          distLng < 0.00025 &&
+          _currentLocationName != 'Memuat Lokasi...' &&
+          !NominatimService.isCoordinateFallback(_currentLocationName)) {
+        return;
+      }
+    }
+
+    if (_isGeocoding) return;
+    _isGeocoding = true;
+
+    try {
+      final address = await NominatimService().reverseGeocode(lat, lng);
+      if (!NominatimService.isCoordinateFallback(address)) {
+        _lastGeocodedLat = lat;
+        _lastGeocodedLng = lng;
+      }
+      if (mounted) {
+        setState(() {
+          final parts = address.split(',');
+          if (!NominatimService.isCoordinateFallback(address) && parts.length >= 2) {
+            _currentLocationName = parts.take(2).join(', ').trim();
+            _currentLocationDetail = parts.skip(2).take(3).join(', ').trim();
+            if (_currentLocationDetail.isEmpty) {
+              _currentLocationDetail = 'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
+            }
+          } else {
+            _currentLocationName = address;
+            _currentLocationDetail = 'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
+          }
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _currentLocationName = 'Area Pengukuran';
+          _currentLocationDetail = 'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
+        });
+      }
+    } finally {
+      _isGeocoding = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final selectedNode = ref.watch(selectedNodeIdProvider);
     final nodesAsync = ref.watch(nodesStreamProvider);
     final readingAsync = ref.watch(latestReadingStreamProvider);
 
-    // Dapatkan data node
     final nodes = nodesAsync.value ?? [];
-    final NodeDevice? currentNode = nodes.any((n) => n.deviceId == selectedNode)
-        ? nodes.firstWhere((n) => n.deviceId == selectedNode)
-        : (nodes.isNotEmpty ? nodes.first : null);
+    final currentNode = nodes.isNotEmpty ? nodes.first : null;
 
     readingAsync.whenData((reading) {
       if (_recentReadings.isEmpty || _recentReadings.last.ts != reading.ts) {
@@ -40,46 +133,70 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
         if (_recentReadings.length > 50) {
           _recentReadings.removeAt(0);
         }
-        // Rekam juga ke buffer sesi aktif
+        // Rekam ke buffer sesi aktif
         ref.read(sessionReadingsBufferProvider.notifier).addReading(reading);
+
+        // Jika reading membawa koordinat GPS aktual, sinkronkan ke kartu lokasi
+        if (reading.gpsFix && reading.latitude != 0 && reading.longitude != 0) {
+          _updateDynamicLocation(reading.latitude, reading.longitude);
+        }
       }
     });
 
     final currentReading = readingAsync.value;
     final isOnline = currentNode?.isOnline ?? true;
 
-    // Hitung Lmax sesi/hari ini
+    // Perhitungan Lmax & Anomali
     final double lmaxToday = _recentReadings.isNotEmpty
         ? _recentReadings.map((r) => r.leqDba).reduce((a, b) => a > b ? a : b)
         : 0.0;
     final int anomalyCount = _recentReadings.where((r) => r.isAnomaly).length;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Monitoring Real-Time', style: TextStyle(fontWeight: FontWeight.bold)),
+      appBar: AppTheme.buildGradientAppBar(
+        title: 'Monitoring Real-Time',
+        subtitle: 'IoT Akustik & Pemetaan Spasial',
         actions: [
-          // Selector Node Perangkat
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: selectedNode,
-                icon: const Icon(Icons.arrow_drop_down, color: AppTheme.primaryBlue),
-                items: nodes.map((n) {
-                  return DropdownMenuItem<String>(
-                    value: n.deviceId,
-                    child: Text(
-                      n.deviceId,
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    ref.read(selectedNodeIdProvider.notifier).setNode(val);
-                  }
-                },
+          Container(
+            margin: const EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.35),
+                width: 1,
               ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: isOnline ? const Color(0xFF69F0AE) : Colors.white54,
+                    shape: BoxShape.circle,
+                    boxShadow: isOnline
+                        ? [
+                            BoxShadow(
+                              color: const Color(0xFF69F0AE).withValues(alpha: 0.7),
+                              blurRadius: 6,
+                            ),
+                          ]
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  isOnline ? 'Online' : 'Offline',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -87,69 +204,339 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(latestReadingStreamProvider);
+          _updateDynamicLocation(_currentLat, _currentLng, force: true);
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Kartu Leq Utama
+              // 1. Kartu Leq Utama Berdesain Modern
               AcousticMetricCard(
                 reading: currentReading,
                 isOnline: isOnline,
                 previousLeq: _previousLeq,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
-              // Kartu Ringkasan Metrik Cepat
+              // 2. Kartu Ringkasan Metrik Cepat Bergaya Modern
               Row(
                 children: [
                   Expanded(
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Lmax Periode', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                            const SizedBox(height: 4),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                lmaxToday > 0 ? '${lmaxToday.toStringAsFixed(1)} dBA' : '--',
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.redHigh,
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.grey.withValues(alpha: 0.16)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.02),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.redHigh.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(Icons.graphic_eq_rounded, color: AppTheme.redHigh, size: 16),
+                              ),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Lmax Periode',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
                                 ),
                               ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              lmaxToday > 0 ? '${lmaxToday.toStringAsFixed(1)} dBA' : '--',
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.redHigh,
+                              ),
                             ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text('Puncak Kebisingan', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                        ],
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Anomali TinyML', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                            const SizedBox(height: 4),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '$anomalyCount Terdeteksi',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.grey.withValues(alpha: 0.16)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.02),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: (anomalyCount > 0 ? AppTheme.purpleAnomaly : AppTheme.greenNormal).withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  anomalyCount > 0 ? Icons.warning_amber_rounded : Icons.psychology_rounded,
                                   color: anomalyCount > 0 ? AppTheme.purpleAnomaly : AppTheme.greenNormal,
+                                  size: 16,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Anomali TinyML',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '$anomalyCount Terdeteksi',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: anomalyCount > 0 ? AppTheme.purpleAnomaly : AppTheme.greenNormal,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text('Edge AI Inference', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // 3. Sparkline Tren Deret Waktu Modern
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.withValues(alpha: 0.16)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.02),
+                      blurRadius: 8,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: AppTheme.primaryBlue.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Icon(Icons.show_chart_rounded, color: AppTheme.primaryBlue, size: 16),
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'Tren Cepat Akustik',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppTheme.darkBlue.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            '${_recentReadings.length} Titik Data',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    SparklineWidget(readings: _recentReadings, height: 80),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              // 4. Komponen Lokasi Dinamis Realtime + Peta Mini & Lihat Selengkapnya
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.borderBlue),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.primaryBlue.withValues(alpha: 0.05),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: AppTheme.greenNormal.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.location_on_rounded, color: AppTheme.greenNormal, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      _currentLocationName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.softBlueBg,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      'GPS Live',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.bold,
+                                        color: AppTheme.primaryBlue,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _currentLocationDetail,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        height: 150,
+                        child: Stack(
+                          children: [
+                            FlutterMap(
+                              mapController: _miniMapController,
+                              options: MapOptions(
+                                initialCenter: LatLng(_currentLat, _currentLng),
+                                initialZoom: 16.0,
+                                interactionOptions: const InteractionOptions(
+                                  flags: InteractiveFlag.none,
+                                ),
+                              ),
+                              children: [
+                                TileLayer(
+                                  urlTemplate: AppConstants.osmTileUrl,
+                                  userAgentPackageName: AppConstants.osmUserAgent,
+                                ),
+                                MarkerLayer(
+                                  markers: [
+                                    Marker(
+                                      point: LatLng(_currentLat, _currentLng),
+                                      width: 36,
+                                      height: 36,
+                                      child: Container(
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.primaryBlue,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(color: Colors.white, width: 2.5),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(alpha: 0.25),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Icon(
+                                          Icons.my_location_rounded,
+                                          color: Colors.white,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                            Positioned.fill(
+                              child: Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () {
+                                    ref.read(navigationIndexProvider.notifier).setIndex(1);
+                                  },
                                 ),
                               ),
                             ),
@@ -157,57 +544,39 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Sparkline Deret Waktu
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Tren Cepat (Sparkline)',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                          ),
-                          Text(
-                            '${_recentReadings.length} Titik Data',
-                            style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                          ),
-                        ],
+                    const SizedBox(height: 10),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () {
+                        ref.read(navigationIndexProvider.notifier).setIndex(1);
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              'Lihat Selengkapnya',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.primaryBlue,
+                              ),
+                            ),
+                            SizedBox(width: 6),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 16,
+                              color: AppTheme.primaryBlue,
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 14),
-                      SparklineWidget(readings: _recentReadings, height: 80),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
-
-              // Informasi Lokasi Node
-              Card(
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: AppTheme.greenBg,
-                    child: Icon(Icons.location_on, color: AppTheme.greenNormal),
-                  ),
-                  title: Text(
-                    currentNode?.locationName ?? 'Lokasi Belum Ditentukan',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    currentNode?.notes ?? 'ESP32 Node Standby',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                ),
-              ),
+              const SizedBox(height: 84),
             ],
           ),
         ),

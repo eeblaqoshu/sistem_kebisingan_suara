@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import '../../providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../data/models/noise_reading.dart';
 
 /// Layar Tab 3: Grafik Tren Kebisingan fl_chart (FR-4)
 class NoiseTrendScreen extends ConsumerStatefulWidget {
@@ -14,217 +16,710 @@ class NoiseTrendScreen extends ConsumerStatefulWidget {
 }
 
 class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
-  String _selectedRange = '1 Jam'; // '1 Jam', '24 Jam', '7 Hari'
+  static const List<String> _ranges = ['1 Jam', '24 Jam', '7 Hari'];
+  String _selectedRange = '1 Jam';
 
   @override
   Widget build(BuildContext context) {
     final bufferReadings = ref.watch(sessionReadingsBufferProvider);
     final events = ref.watch(activeEventsProvider);
     final settings = ref.watch(appSettingsProvider);
+    final activeSession = ref.watch(activeSessionProvider);
 
     final spots = <FlSpot>[];
     for (int i = 0; i < bufferReadings.length; i++) {
       spots.add(FlSpot(i.toDouble(), bufferReadings[i].leqDba));
     }
 
+    final stats = _computeStats(bufferReadings);
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Grafik Tren Kebisingan', style: TextStyle(fontWeight: FontWeight.bold)),
+      backgroundColor: AppTheme.surfaceLight,
+      appBar: AppTheme.buildGradientAppBar(
+        title: 'Grafik Tren Kebisingan',
+        subtitle: 'Analisis Deret Waktu (dBA)',
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: _buildLiveBadge(bufferReadings.isNotEmpty),
+          ),
+        ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
+      body: SingleChildScrollView(
+        // Beri ruang bawah agar tidak tertutup FAB "Mulai Sesi" saat sesi belum aktif
+        padding: EdgeInsets.fromLTRB(16, 8, 16, activeSession == null ? 92 : 24),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Kontrol Rentang Waktu
-            Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: '1 Jam', label: Text('1 Jam', style: TextStyle(fontSize: 12))),
-                    ButtonSegment(value: '24 Jam', label: Text('24 Jam', style: TextStyle(fontSize: 12))),
-                    ButtonSegment(value: '7 Hari', label: Text('7 Hari', style: TextStyle(fontSize: 12))),
-                  ],
-                  selected: {_selectedRange},
-                  onSelectionChanged: (set) {
-                    setState(() => _selectedRange = set.first);
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Legenda Ambang Batas dengan Wrap agar tidak overflow
-            Wrap(
-              spacing: 12,
-              runSpacing: 6,
-              children: [
-                _buildLegendItem('Normal (<55 dBA)', AppTheme.greenNormal),
-                _buildLegendItem('Sedang (55-70 dBA)', AppTheme.yellowMedium),
-                _buildLegendItem('Tinggi (>70 dBA)', AppTheme.redHigh),
-              ],
-            ),
+            _buildRangeSelector(),
             const SizedBox(height: 14),
-
-            // Grafik fl_chart
-            Expanded(
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 20, 16, 12),
-                  child: spots.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'Mengumpulkan data telemetri...',
-                            style: TextStyle(color: AppTheme.textMuted),
-                          ),
-                        )
-                      : LineChart(
-                          LineChartData(
-                            minY: 40,
-                            maxY: 95,
-                            gridData: FlGridData(
-                              show: true,
-                              horizontalInterval: 10,
-                              drawVerticalLine: false,
-                              getDrawingHorizontalLine: (value) => FlLine(
-                                color: Colors.grey.withValues(alpha: 0.2),
-                                strokeWidth: 1,
-                              ),
-                            ),
-                            titlesData: FlTitlesData(
-                              leftTitles: AxisTitles(
-                                sideTitles: SideTitles(
-                                  showTitles: true,
-                                  reservedSize: 36,
-                                  interval: 10,
-                                  getTitlesWidget: (val, meta) => Text(
-                                    val.toInt().toString(),
-                                    style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
-                                  ),
-                                ),
-                              ),
-                              bottomTitles: AxisTitles(
-                                sideTitles: SideTitles(
-                                  showTitles: true,
-                                  reservedSize: 24,
-                                  getTitlesWidget: (val, meta) => Text(
-                                    '#${val.toInt()}',
-                                    style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
-                                  ),
-                                ),
-                              ),
-                              rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                              topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            ),
-                            // Garis Ambang Batas Horizontal (55 dBA & 70 dBA)
-                            extraLinesData: ExtraLinesData(
-                              horizontalLines: [
-                                HorizontalLine(
-                                  y: settings.thresholdYellow,
-                                  color: AppTheme.yellowMedium.withValues(alpha: 0.8),
-                                  strokeWidth: 2,
-                                  dashArray: [6, 4],
-                                  label: HorizontalLineLabel(
-                                    show: true,
-                                    labelResolver: (line) => 'Ambang Kuning (55 dBA)',
-                                    style: const TextStyle(fontSize: 10, color: AppTheme.yellowMedium, fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                                HorizontalLine(
-                                  y: settings.thresholdRed,
-                                  color: AppTheme.redHigh.withValues(alpha: 0.8),
-                                  strokeWidth: 2,
-                                  dashArray: [6, 4],
-                                  label: HorizontalLineLabel(
-                                    show: true,
-                                    labelResolver: (line) => 'Ambang Merah (70 dBA)',
-                                    style: const TextStyle(fontSize: 10, color: AppTheme.redHigh, fontWeight: FontWeight.bold),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            lineBarsData: [
-                              LineChartBarData(
-                                spots: spots,
-                                isCurved: true,
-                                curveSmoothness: 0.2,
-                                color: AppTheme.primaryBlue,
-                                barWidth: 2.5,
-                                dotData: FlDotData(
-                                  show: true,
-                                  checkToShowDot: (spot, barData) {
-                                    final index = spot.x.toInt();
-                                    if (index < bufferReadings.length) {
-                                      return bufferReadings[index].isAnomaly;
-                                    }
-                                    return false;
-                                  },
-                                  getDotPainter: (spot, percent, barData, index) {
-                                    return FlDotCirclePainter(
-                                      radius: 6,
-                                      color: AppTheme.purpleAnomaly,
-                                      strokeWidth: 2,
-                                      strokeColor: Colors.white,
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
-                            lineTouchData: LineTouchData(
-                              touchTooltipData: LineTouchTooltipData(
-                                getTooltipItems: (touchedSpots) {
-                                  return touchedSpots.map((touched) {
-                                    final index = touched.spotIndex;
-                                    final r = bufferReadings[index];
-                                    return LineTooltipItem(
-                                      '${r.leqDba} dBA\n${Formatters.formatTimeOnly(r.ts)}',
-                                      const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                                    );
-                                  }).toList();
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                ),
-              ),
+            _buildSummaryRow(stats),
+            const SizedBox(height: 14),
+            _buildChartCard(
+              bufferReadings: bufferReadings,
+              spots: spots,
+              thresholdYellow: settings.thresholdYellow,
+              thresholdRed: settings.thresholdRed,
+              anomalyCount: stats.anomalyCount,
             ),
-            const SizedBox(height: 12),
-
-            // Indikator Titik Anomali & Catatan
-            if (events.isNotEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.history, size: 16, color: AppTheme.primaryBlue),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Kejadian Terakhir: ${events.last.title}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            if (events.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _buildLatestEventCard(events.last.title),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildLegendItem(String label, Color color) {
+  Widget _buildLiveBadge(bool hasData) {
+    final dotColor = hasData ? const Color(0xFF69F0AE) : Colors.white54;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            hasData ? 'Live' : 'Menunggu',
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRangeSelector() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE9EDF3),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: _ranges.map((range) {
+          final isSelected = _selectedRange == range;
+          return Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => _selectedRange = range),
+              behavior: HitTestBehavior.opaque,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                decoration: BoxDecoration(
+                  color: isSelected ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: isSelected
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Text(
+                  range,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected ? AppTheme.primaryBlue : AppTheme.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildSummaryRow(_ChartStats stats) {
+    final latestColor = stats.latest == null
+        ? AppTheme.textMuted
+        : _colorForValue(stats.latest!);
+
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+        Expanded(
+          child: _buildStatTile(
+            label: 'Terkini',
+            value: stats.latest != null ? '${Formatters.formatDb(stats.latest)} dBA' : '--',
+            accentColor: latestColor,
+            icon: Icons.graphic_eq_rounded,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _buildStatTile(
+            label: 'Rata-rata',
+            value: stats.average != null ? '${Formatters.formatDb(stats.average)} dBA' : '--',
+            accentColor: AppTheme.primaryBlue,
+            icon: Icons.analytics_outlined,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _buildStatTile(
+            label: 'Puncak',
+            value: stats.max != null ? '${Formatters.formatDb(stats.max)} dBA' : '--',
+            accentColor: stats.max != null && stats.max! > 70
+                ? AppTheme.redHigh
+                : AppTheme.yellowMedium,
+            icon: Icons.trending_up_rounded,
+          ),
+        ),
       ],
     );
   }
+
+  Widget _buildStatTile({
+    required String label,
+    required String value,
+    required Color accentColor,
+    required IconData icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8ECF2)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 14, color: accentColor),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: accentColor == AppTheme.textMuted ? AppTheme.textDark : accentColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildChartCard({
+    required List<NoiseReading> bufferReadings,
+    required List<FlSpot> spots,
+    required double thresholdYellow,
+    required double thresholdRed,
+    required int anomalyCount,
+  }) {
+    final bounds = _computeYBounds(spots, thresholdYellow, thresholdRed);
+    final bottomInterval = spots.length > 6 ? (spots.length / 4).ceilToDouble() : 1.0;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFE8ECF2)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Tren Tingkat Kebisingan',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textDark,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Rentang $_selectedRange • ${bufferReadings.length} sampel',
+                      style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              if (anomalyCount > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppTheme.purpleBg,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.bolt_rounded, size: 13, color: AppTheme.purpleAnomaly),
+                      const SizedBox(width: 3),
+                      Text(
+                        '$anomalyCount Anomali',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.purpleAnomaly,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Legenda dalam bentuk chip ringkas
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _buildLegendChip('Normal <55', AppTheme.greenNormal, AppTheme.greenBg),
+              _buildLegendChip('Sedang 55-70', AppTheme.yellowMedium, AppTheme.yellowBg),
+              _buildLegendChip('Tinggi >70', AppTheme.redHigh, AppTheme.redBg),
+              _buildLegendChip('Anomali', AppTheme.purpleAnomaly, AppTheme.purpleBg),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          SizedBox(
+            height: 310,
+            child: spots.isEmpty
+                ? _buildEmptyChartState()
+                : LineChart(
+                    LineChartData(
+                      minY: bounds.minY,
+                      maxY: bounds.maxY,
+                      borderData: FlBorderData(show: false),
+                      gridData: FlGridData(
+                        show: true,
+                        horizontalInterval: 10,
+                        drawVerticalLine: false,
+                        getDrawingHorizontalLine: (value) => FlLine(
+                          color: Colors.grey.withValues(alpha: 0.16),
+                          strokeWidth: 1,
+                          dashArray: const [4, 4],
+                        ),
+                      ),
+                      titlesData: FlTitlesData(
+                        leftTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 34,
+                            interval: 10,
+                            getTitlesWidget: (val, meta) {
+                              if (val == bounds.minY || val == bounds.maxY) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Text(
+                                  val.toInt().toString(),
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    color: AppTheme.textMuted,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 26,
+                            interval: bottomInterval,
+                            getTitlesWidget: (val, meta) {
+                              final idx = val.toInt();
+                              if (idx < 0 || idx >= bufferReadings.length) {
+                                return const SizedBox.shrink();
+                              }
+                              final ts = bufferReadings[idx].ts;
+                              final label = ts > 0
+                                  ? DateFormat('HH:mm').format(
+                                      DateTime.fromMillisecondsSinceEpoch(ts * 1000),
+                                    )
+                                  : '#$idx';
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  label,
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.textMuted,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                      ),
+                      extraLinesData: ExtraLinesData(
+                        horizontalLines: [
+                          HorizontalLine(
+                            y: thresholdYellow,
+                            color: AppTheme.yellowMedium.withValues(alpha: 0.65),
+                            strokeWidth: 1.5,
+                            dashArray: const [6, 4],
+                            label: HorizontalLineLabel(
+                              show: true,
+                              alignment: Alignment.topRight,
+                              padding: const EdgeInsets.only(right: 4, bottom: 2),
+                              labelResolver: (line) => 'Sedang (${thresholdYellow.toInt()} dBA)',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppTheme.yellowMedium,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          HorizontalLine(
+                            y: thresholdRed,
+                            color: AppTheme.redHigh.withValues(alpha: 0.65),
+                            strokeWidth: 1.5,
+                            dashArray: const [6, 4],
+                            label: HorizontalLineLabel(
+                              show: true,
+                              alignment: Alignment.topRight,
+                              padding: const EdgeInsets.only(right: 4, bottom: 2),
+                              labelResolver: (line) => 'Tinggi (${thresholdRed.toInt()} dBA)',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppTheme.redHigh,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      lineBarsData: [
+                        LineChartBarData(
+                          spots: spots,
+                          isCurved: true,
+                          curveSmoothness: 0.28,
+                          preventCurveOverShooting: true,
+                          color: AppTheme.primaryBlue,
+                          barWidth: 2.8,
+                          isStrokeCapRound: true,
+                          isStrokeJoinRound: true,
+                          belowBarData: BarAreaData(
+                            show: true,
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                AppTheme.primaryBlue.withValues(alpha: 0.22),
+                                AppTheme.primaryBlue.withValues(alpha: 0.02),
+                              ],
+                            ),
+                          ),
+                          dotData: FlDotData(
+                            show: true,
+                            checkToShowDot: (spot, barData) {
+                              final index = spot.x.toInt();
+                              if (index >= 0 && index < bufferReadings.length) {
+                                return bufferReadings[index].isAnomaly;
+                              }
+                              return false;
+                            },
+                            getDotPainter: (spot, percent, barData, index) {
+                              return FlDotCirclePainter(
+                                radius: 5,
+                                color: AppTheme.purpleAnomaly,
+                                strokeWidth: 2.5,
+                                strokeColor: Colors.white,
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                      lineTouchData: LineTouchData(
+                        handleBuiltInTouches: true,
+                        getTouchedSpotIndicator: (barData, spotIndexes) {
+                          return spotIndexes.map((index) {
+                            return TouchedSpotIndicatorData(
+                              FlLine(
+                                color: AppTheme.primaryBlue.withValues(alpha: 0.35),
+                                strokeWidth: 1.5,
+                                dashArray: const [3, 3],
+                              ),
+                              FlDotData(
+                                getDotPainter: (spot, percent, barData, idx) =>
+                                    FlDotCirclePainter(
+                                  radius: 5.5,
+                                  color: AppTheme.primaryBlue,
+                                  strokeWidth: 2.5,
+                                  strokeColor: Colors.white,
+                                ),
+                              ),
+                            );
+                          }).toList();
+                        },
+                        touchTooltipData: LineTouchTooltipData(
+                          getTooltipColor: (_) => AppTheme.textDark.withValues(alpha: 0.92),
+                          tooltipBorderRadius: BorderRadius.circular(10),
+                          tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          getTooltipItems: (touchedSpots) {
+                            return touchedSpots.map((touched) {
+                              final index = touched.spotIndex;
+                              final r = bufferReadings[index];
+                              final anomalyNote = r.isAnomaly ? ' • Anomali' : '';
+                              return LineTooltipItem(
+                                '${Formatters.formatDb(r.leqDba)} dBA$anomalyNote\n',
+                                const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: Formatters.formatTimeOnly(r.ts),
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.78),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }).toList();
+                          },
+                        ),
+                      ),
+                    ),
+                    duration: const Duration(milliseconds: 250),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyChartState() {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceLight,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.show_chart_rounded, size: 36, color: AppTheme.textMuted),
+            SizedBox(height: 8),
+            Text(
+              'Mengumpulkan data telemetri...',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLegendChip(String label, Color dotColor, Color bgColor) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: dotColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLatestEventCard(String title) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE8ECF2)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryBlue.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.history_rounded, size: 18, color: AppTheme.primaryBlue),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Kejadian Terakhir',
+                  style: TextStyle(fontSize: 11, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.textDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _colorForValue(double dba) {
+    if (dba < 55) return AppTheme.greenNormal;
+    if (dba <= 70) return AppTheme.yellowMedium;
+    return AppTheme.redHigh;
+  }
+
+  _ChartStats _computeStats(List<NoiseReading> readings) {
+    if (readings.isEmpty) {
+      return const _ChartStats(anomalyCount: 0);
+    }
+    double sum = 0;
+    double maxVal = readings.first.leqDba;
+    int anomalies = 0;
+
+    for (final r in readings) {
+      sum += r.leqDba;
+      if (r.leqDba > maxVal) maxVal = r.leqDba;
+      if (r.isAnomaly) anomalies++;
+    }
+
+    return _ChartStats(
+      latest: readings.last.leqDba,
+      average: sum / readings.length,
+      max: maxVal,
+      anomalyCount: anomalies,
+    );
+  }
+
+  ({double minY, double maxY}) _computeYBounds(
+    List<FlSpot> spots,
+    double thresholdYellow,
+    double thresholdRed,
+  ) {
+    double minY = 40;
+    double maxY = 95;
+    for (final s in spots) {
+      if (s.y - 5 < minY) minY = ((s.y - 5) / 5).floorToDouble() * 5;
+      if (s.y + 5 > maxY) maxY = ((s.y + 5) / 5).ceilToDouble() * 5;
+    }
+    if (thresholdRed + 5 > maxY) maxY = thresholdRed + 5;
+    if (thresholdYellow - 5 < minY) minY = thresholdYellow - 5;
+    return (minY: minY, maxY: maxY);
+  }
+}
+
+class _ChartStats {
+  final double? latest;
+  final double? average;
+  final double? max;
+  final int anomalyCount;
+
+  const _ChartStats({
+    this.latest,
+    this.average,
+    this.max,
+    required this.anomalyCount,
+  });
 }

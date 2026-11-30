@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,8 @@ import '../../core/config/app_constants.dart';
 import '../../providers/app_providers.dart';
 import '../../data/models/location_point.dart';
 import '../../data/services/nominatim_service.dart';
+import '../../data/services/location_service.dart';
+import '../../core/widgets/location_confirmation_dialog.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/category_badge.dart';
@@ -22,6 +25,65 @@ class SpatialMapScreen extends ConsumerStatefulWidget {
 class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   final MapController _mapController = MapController();
   final List<LatLng> _polylineTrack = [];
+  StreamSubscription? _locationSub;
+
+  double _lastGeocodedLat = 0.0;
+  double _lastGeocodedLng = 0.0;
+  String? _currentAddress;
+  bool _isLoadingAddress = false;
+
+  void _updateAddressIfNeeded(double lat, double lng) async {
+    if (lat == 0 && lng == 0) return;
+    final double deltaLat = (lat - _lastGeocodedLat).abs();
+    final double deltaLng = (lng - _lastGeocodedLng).abs();
+    if (_currentAddress != null &&
+        !NominatimService.isCoordinateFallback(_currentAddress!) &&
+        deltaLat < 0.0001 &&
+        deltaLng < 0.0001) {
+      return;
+    }
+    if (_isLoadingAddress) return;
+    if (mounted) {
+      setState(() => _isLoadingAddress = true);
+    }
+    final addr = await NominatimService().reverseGeocode(lat, lng);
+    if (!NominatimService.isCoordinateFallback(addr)) {
+      _lastGeocodedLat = lat;
+      _lastGeocodedLng = lng;
+    }
+    if (mounted) {
+      setState(() {
+        _currentAddress = addr;
+        _isLoadingAddress = false;
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Periksa status lokasi GPS dan mulai listening stream realtime
+    LocationService().checkAndRequestLocation().then((status) {
+      if (status == LocationStatus.ready && mounted) {
+        setState(() {});
+        final lat = LocationService().currentLatitude;
+        final lng = LocationService().currentLongitude;
+        _mapController.move(LatLng(lat, lng), 16.5);
+      }
+    });
+
+    _locationSub = LocationService().positionStream.listen((position) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _locationSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,17 +106,46 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
     final currentReading = readingAsync.value;
     final currentPos = (currentReading != null && currentReading.gpsFix && currentReading.latitude != 0)
         ? LatLng(currentReading.latitude, currentReading.longitude)
-        : const LatLng(AppConstants.defaultLatitude, AppConstants.defaultLongitude);
+        : (LocationService().hasValidGps
+            ? LatLng(LocationService().currentLatitude, LocationService().currentLongitude)
+            : const LatLng(AppConstants.defaultLatitude, AppConstants.defaultLongitude));
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _updateAddressIfNeeded(currentPos.latitude, currentPos.longitude);
+      }
+    });
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Peta Spasial Kebisingan', style: TextStyle(fontWeight: FontWeight.bold)),
+      appBar: AppTheme.buildGradientAppBar(
+        title: 'Peta Spasial Kebisingan',
+        subtitle: 'OpenStreetMap & Sebaran Titik',
         actions: [
           IconButton(
             icon: const Icon(Icons.my_location),
-            tooltip: 'Pusatkan ke Node',
-            onPressed: () {
-              _mapController.move(currentPos, 16.5);
+            tooltip: 'Pusatkan ke Lokasi GPS HP',
+            onPressed: () async {
+              final status = await LocationService().checkAndRequestLocation();
+              if (status != LocationStatus.ready) {
+                if (context.mounted) {
+                  showLocationConfirmationDialog(
+                    context,
+                    status: status,
+                    onRetry: () {
+                      if (mounted) {
+                        setState(() {});
+                        final lat = LocationService().currentLatitude;
+                        final lng = LocationService().currentLongitude;
+                        _mapController.move(LatLng(lat, lng), 17.0);
+                      }
+                    },
+                  );
+                }
+                return;
+              }
+              final lat = LocationService().currentLatitude;
+              final lng = LocationService().currentLongitude;
+              _mapController.move(LatLng(lat, lng), 17.0);
             },
           ),
         ],
@@ -113,6 +204,40 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
                     );
                   }),
 
+                  // Marker Indikator Posisi GPS Realtime HP Pengguna
+                  if (LocationService().hasValidGps)
+                    Marker(
+                      point: LatLng(
+                        LocationService().currentLatitude,
+                        LocationService().currentLongitude,
+                      ),
+                      width: 36,
+                      height: 36,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.blueAccent.withValues(alpha: 0.25),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              color: Colors.blueAccent,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2.5),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.blue.withValues(alpha: 0.5),
+                                  blurRadius: 6,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
                   // Marker Node Aktif Real-Time
                   if (currentReading != null && currentReading.gpsFix && currentReading.latitude != 0)
                     Marker(
@@ -150,31 +275,200 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
             ],
           ),
 
-          // Legenda Kategori
+          // Overlay Atas: Legenda, Indikator dBA, & Card Alamat Lengkap
           Positioned(
             top: 12,
             left: 12,
-            child: Card(
-              color: Colors.white.withValues(alpha: 0.92),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+            right: 12,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Baris 1: Legenda Tingkat Kebisingan & Status dBA
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    CircleAvatar(radius: 5, backgroundColor: AppTheme.greenNormal),
-                    SizedBox(width: 4),
-                    Text('<55', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    SizedBox(width: 8),
-                    CircleAvatar(radius: 5, backgroundColor: AppTheme.yellowMedium),
-                    SizedBox(width: 4),
-                    Text('55-70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    SizedBox(width: 8),
-                    CircleAvatar(radius: 5, backgroundColor: AppTheme.redHigh),
-                    SizedBox(width: 4),
-                    Text('>70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    Card(
+                      elevation: 3,
+                      color: Colors.white.withValues(alpha: 0.94),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircleAvatar(radius: 5, backgroundColor: AppTheme.greenNormal),
+                            SizedBox(width: 4),
+                            Text('<55', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            SizedBox(width: 8),
+                            CircleAvatar(radius: 5, backgroundColor: AppTheme.yellowMedium),
+                            SizedBox(width: 4),
+                            Text('55-70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            SizedBox(width: 8),
+                            CircleAvatar(radius: 5, backgroundColor: AppTheme.redHigh),
+                            SizedBox(width: 4),
+                            Text('>70', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (currentReading != null)
+                      Card(
+                        elevation: 3,
+                        color: Colors.white.withValues(alpha: 0.94),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircleAvatar(
+                                radius: 5,
+                                backgroundColor: AppTheme.colorForCategory(currentReading.category),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '${currentReading.leqDba.toStringAsFixed(1)} dBA',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.colorForCategory(currentReading.category),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 6),
+
+                // Baris 2: Kartu Informasi Alamat Lengkap
+                Card(
+                  elevation: 4,
+                  color: Colors.white.withValues(alpha: 0.96),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryBlue.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: _isLoadingAddress
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.location_on, color: AppTheme.primaryBlue, size: 20),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text(
+                                'Alamat Lokasi Terdeteksi',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _currentAddress ?? 'Mencari alamat via OpenStreetMap...',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.25,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.refresh, size: 18, color: AppTheme.textMuted),
+                          tooltip: 'Perbarui Alamat',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: () {
+                            _lastGeocodedLat = 0;
+                            _lastGeocodedLng = 0;
+                            _updateAddressIfNeeded(currentPos.latitude, currentPos.longitude);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Baris 3: Banner Peringatan jika Lokasi GPS HP Belum Terhubung/Aktif
+                if (!LocationService().hasValidGps) ...[
+                  const SizedBox(height: 6),
+                  Card(
+                    elevation: 3,
+                    color: Colors.amber.shade50,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(color: Colors.amber.shade700, width: 1.2),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(Icons.location_off_rounded, color: Colors.amber.shade900, size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Lokasi GPS HP belum terhubung / aktif',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.amber.shade900,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () async {
+                              final status = await LocationService().checkAndRequestLocation();
+                              if (context.mounted) {
+                                showLocationConfirmationDialog(
+                                  context,
+                                  status: status,
+                                  onRetry: () {
+                                    if (mounted) {
+                                      setState(() {});
+                                      final lat = LocationService().currentLatitude;
+                                      final lng = LocationService().currentLongitude;
+                                      _mapController.move(LatLng(lat, lng), 16.5);
+                                    }
+                                  },
+                                );
+                              }
+                            },
+                            child: const Text('Aktifkan', style: TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
 
@@ -192,43 +486,63 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   void _showNodeReadingDetail(BuildContext context, dynamic reading) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) {
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Node: ${reading.deviceId}',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Node: ${reading.deviceId}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  CategoryBadge(category: reading.category),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Tingkat Kebisingan: ${Formatters.formatDb(reading.leqDba)} dBA',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-              Text('Waktu: ${Formatters.formatDateTime(reading.ts)}', style: const TextStyle(color: AppTheme.textMuted)),
-              Text('Koordinat: ${reading.latitude.toStringAsFixed(5)}, ${reading.longitude.toStringAsFixed(5)}'),
-              if (reading.isAnomaly) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'STATUS: Terdeteksi Anomali (${reading.anomalyType})',
-                  style: const TextStyle(color: AppTheme.purpleAnomaly, fontWeight: FontWeight.bold),
+                    const SizedBox(width: 8),
+                    CategoryBadge(category: reading.category),
+                  ],
                 ),
+                const SizedBox(height: 12),
+                Text(
+                  'Tingkat Kebisingan: ${Formatters.formatDb(reading.leqDba)} dBA',
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.location_on, size: 16, color: AppTheme.primaryBlue),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _currentAddress ?? 'Mencari alamat via OpenStreetMap...',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text('Waktu: ${Formatters.formatDateTime(reading.ts)}', style: const TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                Text('Koordinat: ${reading.latitude.toStringAsFixed(5)}, ${reading.longitude.toStringAsFixed(5)}', style: const TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                if (reading.isAnomaly) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'STATUS: Terdeteksi Anomali (${reading.anomalyType})',
+                    style: const TextStyle(color: AppTheme.purpleAnomaly, fontWeight: FontWeight.bold),
+                  ),
+                ],
+                const SizedBox(height: 16),
               ],
-              const SizedBox(height: 16),
-            ],
+            ),
           ),
         );
       },
@@ -238,22 +552,35 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   void _showLocationDetail(BuildContext context, LocationPoint loc) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (_) {
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(loc.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text(loc.address, style: const TextStyle(fontSize: 13, color: AppTheme.textMuted)),
-              const SizedBox(height: 8),
-              Text('Kategori: ${loc.category.toUpperCase()}'),
-              if (loc.notes.isNotEmpty) Text('Catatan: ${loc.notes}'),
-              const SizedBox(height: 16),
-            ],
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  loc.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  loc.address,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+                ),
+                const SizedBox(height: 8),
+                Text('Kategori: ${loc.category.toUpperCase()}'),
+                if (loc.notes.isNotEmpty) Text('Catatan: ${loc.notes}'),
+                const SizedBox(height: 16),
+              ],
+            ),
           ),
         );
       },
