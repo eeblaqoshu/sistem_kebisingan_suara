@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,8 @@ import '../../config/app_constants.dart';
 import '../../providers/app_providers.dart';
 import '../../models/location_point.dart';
 import '../../services/nominatim_service.dart';
+import '../../services/location_service.dart';
+import '../../widgets/location_confirmation_dialog.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/category_badge.dart';
@@ -22,6 +25,33 @@ class SpatialMapScreen extends ConsumerStatefulWidget {
 class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   final MapController _mapController = MapController();
   final List<LatLng> _polylineTrack = [];
+  StreamSubscription? _locationSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Periksa status lokasi GPS dan mulai listening stream realtime
+    LocationService().checkAndRequestLocation().then((status) {
+      if (status == LocationStatus.ready && mounted) {
+        setState(() {});
+        final lat = LocationService().currentLatitude;
+        final lng = LocationService().currentLongitude;
+        _mapController.move(LatLng(lat, lng), 16.5);
+      }
+    });
+
+    _locationSub = LocationService().positionStream.listen((position) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _locationSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,9 +82,29 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.my_location),
-            tooltip: 'Pusatkan ke Node',
-            onPressed: () {
-              _mapController.move(currentPos, 16.5);
+            tooltip: 'Pusatkan ke Lokasi GPS HP',
+            onPressed: () async {
+              final status = await LocationService().checkAndRequestLocation();
+              if (status != LocationStatus.ready) {
+                if (context.mounted) {
+                  showLocationConfirmationDialog(
+                    context,
+                    status: status,
+                    onRetry: () {
+                      if (mounted) {
+                        setState(() {});
+                        final lat = LocationService().currentLatitude;
+                        final lng = LocationService().currentLongitude;
+                        _mapController.move(LatLng(lat, lng), 17.0);
+                      }
+                    },
+                  );
+                }
+                return;
+              }
+              final lat = LocationService().currentLatitude;
+              final lng = LocationService().currentLongitude;
+              _mapController.move(LatLng(lat, lng), 17.0);
             },
           ),
         ],
@@ -112,6 +162,40 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
                       ),
                     );
                   }),
+
+                  // Marker Indikator Posisi GPS Realtime HP Pengguna
+                  if (LocationService().hasValidGps)
+                    Marker(
+                      point: LatLng(
+                        LocationService().currentLatitude,
+                        LocationService().currentLongitude,
+                      ),
+                      width: 36,
+                      height: 36,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.blueAccent.withValues(alpha: 0.25),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              color: Colors.blueAccent,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 2.5),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.blue.withValues(alpha: 0.5),
+                                  blurRadius: 6,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // Marker Node Aktif Real-Time
                   if (currentReading != null && currentReading.gpsFix && currentReading.latitude != 0)
@@ -180,6 +264,67 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
               ),
             ),
           ),
+
+          // Pesan / Banner jika Lokasi GPS Belum Terhubung atau Belum Aktif
+          if (!LocationService().hasValidGps)
+            Positioned(
+              top: 52,
+              left: 12,
+              right: 12,
+              child: Card(
+                elevation: 3,
+                color: Colors.amber.shade50,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: Colors.amber.shade700, width: 1.2),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.location_off_rounded, color: Colors.amber.shade900, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Lokasi GPS HP belum terhubung / aktif',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.amber.shade900,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () async {
+                          final status = await LocationService().checkAndRequestLocation();
+                          if (context.mounted) {
+                            showLocationConfirmationDialog(
+                              context,
+                              status: status,
+                              onRetry: () {
+                                if (mounted) {
+                                  setState(() {});
+                                  final lat = LocationService().currentLatitude;
+                                  final lng = LocationService().currentLongitude;
+                                  _mapController.move(LatLng(lat, lng), 16.5);
+                                }
+                              },
+                            );
+                          }
+                        },
+                        child: const Text('Aktifkan', style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
 
           // Atribusi Wajib OpenStreetMap
           const Positioned(

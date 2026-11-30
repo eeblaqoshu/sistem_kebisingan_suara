@@ -9,6 +9,8 @@ import 'chart/noise_trend_screen.dart';
 import 'nodes/nodes_screen.dart';
 import 'session/start_session_screen.dart';
 import 'report/report_detail_screen.dart';
+import '../services/location_service.dart';
+import '../widgets/location_confirmation_dialog.dart';
 import '../theme/app_theme.dart';
 
 /// Layar Navigasi Utama dengan Persistent ActiveSessionBanner
@@ -21,6 +23,18 @@ class MainNavigationScreen extends ConsumerStatefulWidget {
 
 class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Periksa status GPS & minta izin lokasi saat aplikasi pertama kali dimuat
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final status = await LocationService().checkAndRequestLocation();
+      if (status != LocationStatus.ready && mounted) {
+        showLocationConfirmationDialog(context, status: status);
+      }
+    });
+  }
 
   final List<Widget> _screens = const [
     MonitorDashboardScreen(),
