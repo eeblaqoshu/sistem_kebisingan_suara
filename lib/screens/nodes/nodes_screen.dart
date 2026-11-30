@@ -13,11 +13,11 @@ class NodesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final nodesAsync = ref.watch(nodesStreamProvider);
     final settings = ref.watch(appSettingsProvider);
-    final selectedNode = ref.watch(selectedNodeIdProvider);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Node & Pengaturan', style: TextStyle(fontWeight: FontWeight.bold)),
+      appBar: AppTheme.buildGradientAppBar(
+        title: 'Node & Pengaturan',
+        subtitle: 'Kalibrasi Sensor & Ambang Batas',
       ),
       body: nodesAsync.when(
         data: (nodes) {

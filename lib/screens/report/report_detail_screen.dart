@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/measurement_session.dart';
 import '../../data/models/session_report.dart';
 import '../../data/models/session_event.dart';
 import '../../data/models/noise_reading.dart';
 import '../../data/services/export_service.dart';
+import '../../providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 
 /// Layar Tampilan Lengkap Laporan Akhir Sesi 9 Bagian Wajib (FR-8)
-class ReportDetailScreen extends StatefulWidget {
+class ReportDetailScreen extends ConsumerStatefulWidget {
   final MeasurementSession session;
   final SessionReport report;
   final List<SessionEvent> events;
@@ -23,10 +25,10 @@ class ReportDetailScreen extends StatefulWidget {
   });
 
   @override
-  State<ReportDetailScreen> createState() => _ReportDetailScreenState();
+  ConsumerState<ReportDetailScreen> createState() => _ReportDetailScreenState();
 }
 
-class _ReportDetailScreenState extends State<ReportDetailScreen> {
+class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
   late TextEditingController _userConclusionCtrl;
 
   @override
@@ -40,8 +42,9 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
     final rep = widget.report;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Laporan Akhir Sesi', style: TextStyle(fontWeight: FontWeight.bold)),
+      appBar: AppTheme.buildGradientAppBar(
+        title: 'Laporan Akhir Sesi',
+        subtitle: widget.session.name,
         actions: [
           IconButton(
             icon: const Icon(Icons.picture_as_pdf),
@@ -209,6 +212,33 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                       border: OutlineInputBorder(),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.save_outlined, size: 18),
+                      label: const Text('Simpan Catatan'),
+                      onPressed: () async {
+                        try {
+                          await ref.read(sessionRepoProvider).updateUserConclusion(
+                                widget.session.id,
+                                _userConclusionCtrl.text.trim(),
+                              );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Catatan peneliti disimpan')),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Gagal menyimpan ke MySQL: $e')),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -266,15 +296,48 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
   }
 
   Widget _buildSectionCard({required String title, required Widget child}) {
-    return Card(
-      elevation: 1,
+    return Container(
+      decoration: BoxDecoration(
+        gradient: AppTheme.softCardGradient,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.borderBlue),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.primaryBlue.withValues(alpha: 0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.darkBlue)),
-            const Divider(height: 16),
+            Row(
+              children: [
+                Container(
+                  width: 4,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    gradient: AppTheme.primaryGradient,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: AppTheme.darkBlue,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 16, color: AppTheme.borderBlue),
             child,
           ],
         ),
