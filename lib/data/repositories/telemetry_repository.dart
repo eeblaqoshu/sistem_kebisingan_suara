@@ -1,36 +1,75 @@
 import 'dart:async';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
 import '../models/noise_reading.dart';
-import '../services/dummy_telemetry_service.dart';
 
-/// Repository telemetri RTDB dengan fallback transparan ke simulator dummy
+/// Repository telemetri dari API ESP32/HTTP/MySQL.
 class TelemetryRepository {
-  final FirebaseDatabase? rtdb;
-  final DummyTelemetryService _dummyService = DummyTelemetryService();
+  static const String _apiUrl = String.fromEnvironment('TELEMETRY_API_URL');
+  static const String _apiKey = String.fromEnvironment('TELEMETRY_API_KEY');
 
-  TelemetryRepository({this.rtdb});
+  TelemetryRepository();
 
-  /// Stream pembacaan terkini dari RTDB (/latest/{deviceId})
+  Map<String, String> get _headers => {
+        'Accept': 'application/json',
+        if (_apiKey.isNotEmpty) 'X-GEOLEQ-KEY': _apiKey,
+      };
+
+  /// Stream pembacaan terkini dari endpoint HTTP/MySQL.
   Stream<NoiseReading> streamLatestReading(String deviceId) {
-    if (Firebase.apps.isNotEmpty && rtdb != null) {
+    if (_apiUrl.isEmpty) {
+      return Stream<NoiseReading>.error(
+        StateError(
+          'TELEMETRY_API_URL belum dikonfigurasi. Jalankan aplikasi dengan --dart-define.',
+        ),
+      );
+    }
+    if (deviceId.isEmpty) {
+      return const Stream<NoiseReading>.empty();
+    }
+
+    final controller = StreamController<NoiseReading>.broadcast();
+    Timer? timer;
+
+    Future<void> fetchLatest() async {
       try {
-        final ref = rtdb!.ref('latest/$deviceId');
-        return ref.onValue.map((event) {
-          final val = event.snapshot.value;
-          if (val is Map) {
-            return NoiseReading.fromMap(val, deviceId: deviceId);
+        final uri = Uri.parse(
+          '${_apiUrl.replaceAll(RegExp(r'/$'), '')}/latest/$deviceId',
+        );
+        final response = await http.get(uri, headers: _headers);
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map) {
+            final data = decoded['data'] is Map ? decoded['data'] : decoded;
+            final reading = NoiseReading.fromMap(data, deviceId: deviceId);
+            if (reading.ts > 0) controller.add(reading);
           }
-          throw Exception('Data format invalid');
-        });
-      } catch (_) {
-        // Fallback jika terjadi kegagalan koneksi
+        } else if (response.statusCode == 404) {
+          // Perangkat belum mengirim data: jangan tampilkan data simulasi.
+        } else {
+          controller.addError(
+            Exception(
+              'Gagal mengambil telemetri: HTTP ${response.statusCode}',
+            ),
+          );
+        }
+      } catch (error) {
+        controller.addError(error);
       }
     }
 
-    // Jika belum ada koneksi Firebase, gunakan DummyTelemetryService
-    _dummyService.start(deviceId: deviceId);
-    return _dummyService.stream;
+    controller.onListen = () {
+      fetchLatest();
+      timer = Timer.periodic(const Duration(seconds: 2), (_) {
+        fetchLatest();
+      });
+    };
+    controller.onCancel = () {
+      timer?.cancel();
+    };
+    return controller.stream;
   }
 
   /// Mengambil data historis readings dalam rentang epoch startTs..endTs
@@ -39,47 +78,40 @@ class TelemetryRepository {
     required int startTs,
     required int endTs,
   }) async {
-    if (Firebase.apps.isNotEmpty && rtdb != null) {
-      try {
-        final ref = rtdb!.ref('readings/$deviceId');
-        final query = ref.orderByKey().startAt('$startTs').endAt('$endTs');
-        final snapshot = await query.get();
-
-        if (snapshot.exists && snapshot.value is Map) {
-          final map = snapshot.value as Map;
-          final List<NoiseReading> list = [];
-          map.forEach((k, v) {
-            if (v is Map) {
-              list.add(NoiseReading.fromMap(v, deviceId: deviceId));
-            }
-          });
-          list.sort((a, b) => a.ts.compareTo(b.ts));
-          return list;
-        }
-      } catch (_) {}
-    }
-
-    // Fallback: generate data realistis pada rentang waktu tersebut untuk preview
-    final List<NoiseReading> mockList = [];
-    final int duration = endTs - startTs;
-    final int step = (duration / 60).clamp(2, 10).toInt();
-
-    for (int t = startTs; t <= endTs; t += step) {
-      mockList.add(
-        NoiseReading(
-          deviceId: deviceId,
-          ts: t,
-          timestampIso: DateTime.fromMillisecondsSinceEpoch(t * 1000).toIso8601String(),
-          leqDba: 58.0 + ((t % 17) * 0.9),
-          category: (58.0 + ((t % 17) * 0.9)) > 70 ? 'red' : 'yellow',
-          isAnomaly: (t % 120 == 0),
-          anomalyType: (t % 120 == 0) ? 'point' : 'normal',
-          gpsFix: true,
-          latitude: -7.052012,
-          longitude: 110.435412,
-        ),
+    if (_apiUrl.isEmpty) {
+      throw StateError(
+        'TELEMETRY_API_URL belum dikonfigurasi. Jalankan aplikasi dengan --dart-define.',
       );
     }
-    return mockList;
+    if (deviceId.isEmpty) return [];
+
+    final uri = Uri.parse(
+      '${_apiUrl.replaceAll(RegExp(r'/$'), '')}/readings/$deviceId',
+    ).replace(queryParameters: {'start': '$startTs', 'end': '$endTs'});
+    final response = await http.get(uri, headers: _headers);
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map) {
+        final rows = decoded['data'];
+        final readings = <NoiseReading>[];
+        if (rows is List) {
+          for (final value in rows) {
+            if (value is! Map) continue;
+            final reading = NoiseReading.fromMap(
+              Map<String, dynamic>.from(value),
+              deviceId: deviceId,
+            );
+            if (reading.ts >= startTs && reading.ts <= endTs) {
+              readings.add(reading);
+            }
+          }
+        }
+        readings.sort((a, b) => a.ts.compareTo(b.ts));
+        return readings;
+      }
+    }
+    throw Exception(
+      'Gagal mengambil riwayat telemetri: HTTP ${response.statusCode}',
+    );
   }
 }

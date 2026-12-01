@@ -144,7 +144,7 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
     });
 
     final currentReading = readingAsync.value;
-    final isOnline = currentNode?.isOnline ?? true;
+    final isOnline = currentNode?.isOnline ?? false;
 
     // Perhitungan Lmax & Anomali
     final double lmaxToday = _recentReadings.isNotEmpty

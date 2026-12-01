@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart';
 import '../models/measurement_session.dart';
 import '../models/session_event.dart';
 import '../models/session_report.dart';
@@ -10,7 +8,6 @@ import '../../core/utils/auto_conclusion.dart';
 
 /// Repository manajemen sesi pengukuran, event timeline, dan kalkulasi laporan 9 bagian
 class SessionRepository {
-  final FirebaseFirestore? firestore;
   final MysqlDatabaseService? mysqlService;
 
   MeasurementSession? _activeSession;
@@ -25,7 +22,7 @@ class SessionRepository {
   int _lastCategoryChangeTs = 0;
   double _lastRecordedLeq = 0.0;
 
-  SessionRepository({this.firestore, this.mysqlService});
+  SessionRepository({this.mysqlService});
 
   MeasurementSession? get activeSession => _activeSession;
   List<SessionEvent> get activeEvents => List.unmodifiable(_activeEvents);
@@ -80,13 +77,6 @@ class SessionRepository {
     );
     _activeEvents.add(startEvent);
 
-    if (Firebase.apps.isNotEmpty && firestore != null) {
-      try {
-        await firestore!.collection('sessions').doc(sessionId).set(session.toFirestore());
-        await firestore!.collection('sessions').doc(sessionId).collection('events').doc(startEvent.id).set(startEvent.toFirestore());
-      } catch (_) {}
-    }
-
     return session;
   }
 
@@ -111,17 +101,6 @@ class SessionRepository {
     );
 
     _activeEvents.add(event);
-
-    if (Firebase.apps.isNotEmpty && firestore != null) {
-      try {
-        await firestore!
-            .collection('sessions')
-            .doc(_activeSession!.id)
-            .collection('events')
-            .doc(event.id)
-            .set(event.toFirestore());
-      } catch (_) {}
-    }
   }
 
   /// Memproses pembacaan telemetri untuk auto-event (dengan debouncing dan histeresis 1.5 dBA)
@@ -139,7 +118,8 @@ class SessionRepository {
         ts: nowTs,
         type: 'auto',
         kind: 'anomaly',
-        title: 'Anomali ${reading.anomalyType.toUpperCase()} Terdeteksi (${reading.leqDba} dBA)',
+        title:
+            'Anomali ${reading.anomalyType.toUpperCase()} Terdeteksi (${reading.leqDba} dBA)',
         notes: 'Terdeteksi oleh model edge LSTM Autoencoder',
         deviceId: reading.deviceId,
         data: {
@@ -168,8 +148,10 @@ class SessionRepository {
           ts: nowTs,
           type: 'auto',
           kind: 'category_change',
-          title: 'Kategori Berubah ke ${reading.category.toUpperCase()} (${reading.leqDba} dBA)',
-          notes: 'Perubahan tingkat kebisingan lingkungan melampaui ambang batas',
+          title:
+              'Kategori Berubah ke ${reading.category.toUpperCase()} (${reading.leqDba} dBA)',
+          notes:
+              'Perubahan tingkat kebisingan lingkungan melampaui ambang batas',
           deviceId: reading.deviceId,
           data: {'category': reading.category, 'leq': reading.leqDba},
         );
@@ -192,10 +174,15 @@ class SessionRepository {
     }
 
     final endTs = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    final currentSession = _activeSession!.copyWith(status: 'ended', endTs: endTs);
+    final currentSession = _activeSession!.copyWith(
+      status: 'ended',
+      endTs: endTs,
+    );
 
     // Filter bacaan yang sesuai rentang sesi
-    final readings = sessionReadings.where((r) => r.ts >= currentSession.startTs && r.ts <= endTs).toList();
+    final readings = sessionReadings
+        .where((r) => r.ts >= currentSession.startTs && r.ts <= endTs)
+        .toList();
 
     final int sampleCount = readings.length;
     final int noGpsCount = readings.where((r) => !r.gpsFix).length;
@@ -210,7 +197,9 @@ class SessionRepository {
     final double lmin = AcousticMath.computeLmin(allDbValues);
     int? lmaxTs;
     if (readings.isNotEmpty) {
-      final maxReading = readings.reduce((curr, next) => curr.leqDba > next.leqDba ? curr : next);
+      final maxReading = readings.reduce(
+        (curr, next) => curr.leqDba > next.leqDba ? curr : next,
+      );
       lmaxTs = maxReading.ts;
     }
 
@@ -228,24 +217,38 @@ class SessionRepository {
 
     // 5. Hitung Baseline (N menit pertama, default 5 menit)
     final int baselineDurationSec = 5 * 60;
-    final baselineReadings = readings.where((r) => r.ts <= (currentSession.startTs + baselineDurationSec)).map((r) => r.leqDba).toList();
+    final baselineReadings = readings
+        .where((r) => r.ts <= (currentSession.startTs + baselineDurationSec))
+        .map((r) => r.leqDba)
+        .toList();
     final double baselineLeq = AcousticMath.computeLeq(baselineReadings);
 
     // 6. Hitung Final Condition (N menit terakhir, default 5 menit)
     final int finalStartBoundary = endTs - (5 * 60);
-    final finalReadings = readings.where((r) => r.ts >= finalStartBoundary).map((r) => r.leqDba).toList();
-    final double finalLeq = AcousticMath.computeLeq(finalReadings.isNotEmpty ? finalReadings : baselineReadings);
+    final finalReadings = readings
+        .where((r) => r.ts >= finalStartBoundary)
+        .map((r) => r.leqDba)
+        .toList();
+    final double finalLeq = AcousticMath.computeLeq(
+      finalReadings.isNotEmpty ? finalReadings : baselineReadings,
+    );
 
     // 7. Hitung Delta Leq
     final double deltaLeq = AcousticMath.computeDeltaLeq(baselineLeq, finalLeq);
 
     // 8. Rincian Anomali
     final anomalyReadings = readings.where((r) => r.isAnomaly).toList();
-    final int pointCount = anomalyReadings.where((r) => r.anomalyType == 'point').length;
-    final int collectiveCount = anomalyReadings.where((r) => r.anomalyType == 'collective').length;
+    final int pointCount = anomalyReadings
+        .where((r) => r.anomalyType == 'point')
+        .length;
+    final int collectiveCount = anomalyReadings
+        .where((r) => r.anomalyType == 'collective')
+        .length;
 
     // 9. Generate Kesimpulan Otomatis Deterministik (FR-9)
-    final int durationMinutes = ((endTs - currentSession.startTs) / 60).ceil().clamp(1, 9999);
+    final int durationMinutes = ((endTs - currentSession.startTs) / 60)
+        .ceil()
+        .clamp(1, 9999);
     final String autoConclusion = AutoConclusionGenerator.generate(
       durationMinutes: durationMinutes,
       locationName: locationName,
@@ -313,16 +316,6 @@ class SessionRepository {
       }
     }
 
-    if (Firebase.apps.isNotEmpty && firestore != null) {
-      try {
-        await firestore!.collection('sessions').doc(currentSession.id).update({
-          'status': 'ended',
-          'endTs': endTs,
-        });
-        await firestore!.collection('reports').doc(currentSession.id).set(report.toFirestore());
-      } catch (_) {}
-    }
-
     return report;
   }
 
@@ -343,7 +336,9 @@ class SessionRepository {
 
   /// Mengambil detail event & readings untuk satu laporan
   Future<SavedReportBundle> loadReportDetails(SavedReportBundle summary) async {
-    if (summary.events.isNotEmpty || summary.readings.isNotEmpty || mysqlService == null) {
+    if (summary.events.isNotEmpty ||
+        summary.readings.isNotEmpty ||
+        mysqlService == null) {
       return summary;
     }
     try {
@@ -357,7 +352,10 @@ class SessionRepository {
   }
 
   /// Memperbarui kesimpulan peneliti pada MySQL dan cache lokal
-  Future<void> updateUserConclusion(String sessionId, String userConclusion) async {
+  Future<void> updateUserConclusion(
+    String sessionId,
+    String userConclusion,
+  ) async {
     final existing = _reportsMap[sessionId];
     if (existing != null) {
       _reportsMap[sessionId] = existing.copyWith(
@@ -365,7 +363,9 @@ class SessionRepository {
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
     }
-    final idx = _localReportBundles.indexWhere((b) => b.session.id == sessionId);
+    final idx = _localReportBundles.indexWhere(
+      (b) => b.session.id == sessionId,
+    );
     if (idx != -1) {
       final b = _localReportBundles[idx];
       _localReportBundles[idx] = SavedReportBundle(
@@ -394,5 +394,6 @@ class SessionRepository {
   }
 
   SessionReport? getReport(String sessionId) => _reportsMap[sessionId];
-  List<MeasurementSession> getSessionHistory() => List.unmodifiable(_sessionHistory);
+  List<MeasurementSession> getSessionHistory() =>
+      List.unmodifiable(_sessionHistory);
 }

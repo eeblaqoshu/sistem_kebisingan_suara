@@ -5,7 +5,7 @@ import 'repository_providers.dart';
 // Selected Node Notifier
 class SelectedNodeNotifier extends Notifier<String> {
   @override
-  String build() => 'NODE_POLINES_01';
+  String build() => '';
 
   void setNode(String id) => state = id;
 }

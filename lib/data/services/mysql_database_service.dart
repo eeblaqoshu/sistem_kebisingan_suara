@@ -18,17 +18,39 @@ class MysqlConfig {
   const MysqlConfig({
     required this.host,
     this.port = 3306,
-    this.user = 'root',
-    this.password = '',
+    this.user = 'geoleq',
+    this.password = 'geoleq123',
     this.databaseName = 'geoleq_db',
     this.secure = false,
   });
 
   factory MysqlConfig.defaultConfig() {
-    final defaultHost = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-        ? '10.0.2.2'
-        : '127.0.0.1';
-    return MysqlConfig(host: defaultHost);
+    const configuredHost = String.fromEnvironment('MYSQL_HOST');
+    const configuredPort = int.fromEnvironment('MYSQL_PORT', defaultValue: 3306);
+    const configuredUser = String.fromEnvironment(
+      'MYSQL_USER',
+      defaultValue: 'geoleq',
+    );
+    const configuredPassword = String.fromEnvironment(
+      'MYSQL_PASSWORD',
+      defaultValue: 'geoleq123',
+    );
+    const configuredDatabase = String.fromEnvironment(
+      'MYSQL_DATABASE',
+      defaultValue: 'geoleq_db',
+    );
+
+    final fallbackHost =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+            ? '10.0.2.2'
+            : '127.0.0.1';
+    return MysqlConfig(
+      host: configuredHost.isNotEmpty ? configuredHost : fallbackHost,
+      port: configuredPort,
+      user: configuredUser,
+      password: configuredPassword,
+      databaseName: configuredDatabase,
+    );
   }
 
   MysqlConfig copyWith({

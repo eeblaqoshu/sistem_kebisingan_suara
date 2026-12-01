@@ -27,7 +27,6 @@ class AppConstants {
   static const String osmAttribution = '© OpenStreetMap contributors';
   static const String nominatimEndpoint = 'https://nominatim.openstreetmap.org/reverse';
 
-  // Default coordinate (Kampus Polines Tembalang)
-  static const double defaultLatitude = -7.052012;
-  static const double defaultLongitude = 110.435412;
+  static const double defaultLatitude = 0.0;
+  static const double defaultLongitude = 0.0;
 }

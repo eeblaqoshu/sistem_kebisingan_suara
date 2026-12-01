@@ -5,7 +5,13 @@ import 'node_providers.dart';
 
 // Real-time Telemetry Stream Provider untuk Node Terpilih
 final latestReadingStreamProvider = StreamProvider.autoDispose<NoiseReading>((ref) {
-  final selectedNode = ref.watch(selectedNodeIdProvider);
+  var selectedNode = ref.watch(selectedNodeIdProvider);
+  if (selectedNode.isEmpty) {
+    final nodes = ref.watch(nodesStreamProvider).value;
+    if (nodes != null && nodes.isNotEmpty) {
+      selectedNode = nodes.first.deviceId;
+    }
+  }
   final repo = ref.watch(telemetryRepoProvider);
   final sessionRepo = ref.watch(sessionRepoProvider);
 
