@@ -29,4 +29,8 @@ class AppConstants {
 
   static const double defaultLatitude = 0.0;
   static const double defaultLongitude = 0.0;
+
+  // Default Endpoint API Telemetri ESP32 / PHP
+  static const String defaultTelemetryApiUrl =
+      'http://192.168.1.241/geoleq/api/telemetry.php';
 }

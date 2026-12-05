@@ -3,11 +3,15 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../core/config/app_constants.dart';
 import '../models/node_device.dart';
 
 /// Repository node dari perangkat ESP32 yang tercatat server.
 class NodeRepository {
-  static const String _apiUrl = String.fromEnvironment('TELEMETRY_API_URL');
+  static const String _apiUrl = String.fromEnvironment(
+    'TELEMETRY_API_URL',
+    defaultValue: AppConstants.defaultTelemetryApiUrl,
+  );
   static const String _apiKey = String.fromEnvironment('TELEMETRY_API_KEY');
   final List<NodeDevice> _nodes = [];
 
@@ -61,22 +65,14 @@ class NodeRepository {
                 deviceId: deviceId,
                 name: (map['name'] ?? 'Node $deviceId').toString(),
                 locationName: (map['location_name'] ?? map['locationName'] ?? '').toString(),
-                calibGain: (map['calib_gain'] is num)
-                    ? (map['calib_gain'] as num).toDouble()
-                    : 1.0,
-                calibOffset: (map['calib_offset'] is num)
-                    ? (map['calib_offset'] as num).toDouble()
-                    : 0.0,
+                calibGain: _toDouble(map['calib_gain'], fallback: 1.0),
+                calibOffset: _toDouble(map['calib_offset'], fallback: 0.0),
                 notes: (map['notes'] ?? '').toString(),
                 locationPointId: (map['location_point_id'] ?? '').toString(),
-                lastSeenTs: map['ts'] is num ? (map['ts'] as num).toInt() : null,
+                lastSeenTs: _toNullableInt(map['ts']),
                 isOnline: isOnline,
-                rssi: map['wifi_rssi'] is num
-                    ? (map['wifi_rssi'] as num).toInt()
-                    : null,
-                uptimeSec: map['uptime_sec'] is num
-                    ? (map['uptime_sec'] as num).toInt()
-                    : null,
+                rssi: _toNullableInt(map['wifi_rssi']),
+                uptimeSec: _toNullableInt(map['uptime_sec']),
               ),
             );
           }
@@ -143,5 +139,17 @@ class NodeRepository {
       throw Exception('Gagal menghapus node: HTTP ${response.statusCode}');
     }
     _nodes.removeWhere((n) => n.deviceId == deviceId);
+  }
+
+  static double _toDouble(dynamic value, {required double fallback}) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? fallback;
+    return fallback;
+  }
+
+  static int? _toNullableInt(dynamic value) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
   }
 }

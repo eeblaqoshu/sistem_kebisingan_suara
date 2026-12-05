@@ -13,4 +13,14 @@ void main() {
 
     expect(reading.gpsFix, isFalse);
   });
+
+  test('accepts valid ESP32 GPS coordinates', () {
+    final reading = NoiseReading.fromMap({
+      'gps_fix': '1',
+      'latitude': '-7.058451',
+      'longitude': '110.440040',
+    });
+
+    expect(reading.hasValidGpsFix, isTrue);
+  });
 }

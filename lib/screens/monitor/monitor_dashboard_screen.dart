@@ -1,12 +1,11 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
+
 import '../../core/config/app_constants.dart';
 import '../../providers/app_providers.dart';
 import '../../data/models/noise_reading.dart';
-import '../../data/services/location_service.dart';
 import '../../data/services/nominatim_service.dart';
 import '../../core/widgets/acoustic_metric_card.dart';
 import '../../core/widgets/sparkline_widget.dart';
@@ -18,44 +17,40 @@ class MonitorDashboardScreen extends ConsumerStatefulWidget {
   const MonitorDashboardScreen({super.key});
 
   @override
-  ConsumerState<MonitorDashboardScreen> createState() => _MonitorDashboardScreenState();
+  ConsumerState<MonitorDashboardScreen> createState() =>
+      _MonitorDashboardScreenState();
 }
 
-class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen> {
+class _MonitorDashboardScreenState
+    extends ConsumerState<MonitorDashboardScreen> {
   final List<NoiseReading> _recentReadings = [];
   double? _previousLeq;
 
   // State untuk kartu lokasi dinamis realtime
-  String _currentLocationName = 'Memuat Lokasi...';
-  String _currentLocationDetail = 'Mencari sinyal GPS...';
+  String _currentLocationName = 'Menunggu GPS IoT...';
+  String _currentLocationDetail = 'Menunggu koordinat GPS dari ESP32';
   double _currentLat = AppConstants.defaultLatitude;
   double _currentLng = AppConstants.defaultLongitude;
   double? _lastGeocodedLat;
   double? _lastGeocodedLng;
   bool _isGeocoding = false;
-  StreamSubscription? _locationSub;
   final MapController _miniMapController = MapController();
 
   @override
   void initState() {
     super.initState();
-    // Inisialisasi pelacakan lokasi realtime
-    final initLat = LocationService().currentLatitude;
-    final initLng = LocationService().currentLongitude;
-    _updateDynamicLocation(initLat, initLng);
-
-    _locationSub = LocationService().positionStream.listen((pos) {
-      _updateDynamicLocation(pos.latitude, pos.longitude);
-    });
   }
 
   @override
   void dispose() {
-    _locationSub?.cancel();
     super.dispose();
   }
 
-  void _updateDynamicLocation(double lat, double lng, {bool force = false}) async {
+  void _updateDynamicLocation(
+    double lat,
+    double lng, {
+    bool force = false,
+  }) async {
     if (lat == 0 && lng == 0) return;
 
     if (mounted && (_currentLat != lat || _currentLng != lng)) {
@@ -74,7 +69,7 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
       // Lewati geocoding jika perpindahan kurang dari ~25 meter untuk menghemat kuota request
       if (distLat < 0.00025 &&
           distLng < 0.00025 &&
-          _currentLocationName != 'Memuat Lokasi...' &&
+          _currentLocationName != 'Menunggu GPS IoT...' &&
           !NominatimService.isCoordinateFallback(_currentLocationName)) {
         return;
       }
@@ -92,15 +87,18 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
       if (mounted) {
         setState(() {
           final parts = address.split(',');
-          if (!NominatimService.isCoordinateFallback(address) && parts.length >= 2) {
+          if (!NominatimService.isCoordinateFallback(address) &&
+              parts.length >= 2) {
             _currentLocationName = parts.take(2).join(', ').trim();
             _currentLocationDetail = parts.skip(2).take(3).join(', ').trim();
             if (_currentLocationDetail.isEmpty) {
-              _currentLocationDetail = 'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
+              _currentLocationDetail =
+                  'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
             }
           } else {
             _currentLocationName = address;
-            _currentLocationDetail = 'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
+            _currentLocationDetail =
+                'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
           }
         });
       }
@@ -108,7 +106,8 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
       if (mounted) {
         setState(() {
           _currentLocationName = 'Area Pengukuran';
-          _currentLocationDetail = 'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
+          _currentLocationDetail =
+              'Lat: ${lat.toStringAsFixed(5)}, Lng: ${lng.toStringAsFixed(5)}';
         });
       }
     } finally {
@@ -125,7 +124,8 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
     final currentNode = nodes.isNotEmpty ? nodes.first : null;
 
     readingAsync.whenData((reading) {
-      if (_recentReadings.isEmpty || _recentReadings.last.ts != reading.ts) {
+      if (reading.isFresh &&
+          (_recentReadings.isEmpty || _recentReadings.last.ts != reading.ts)) {
         if (_recentReadings.isNotEmpty) {
           _previousLeq = _recentReadings.last.leqDba;
         }
@@ -137,7 +137,7 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
         ref.read(sessionReadingsBufferProvider.notifier).addReading(reading);
 
         // Jika reading membawa koordinat GPS aktual, sinkronkan ke kartu lokasi
-        if (reading.gpsFix && reading.latitude != 0 && reading.longitude != 0) {
+        if (reading.hasValidGpsFix) {
           _updateDynamicLocation(reading.latitude, reading.longitude);
         }
       }
@@ -145,6 +145,7 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
 
     final currentReading = readingAsync.value;
     final isOnline = currentNode?.isOnline ?? false;
+    final connectionError = nodesAsync.error ?? readingAsync.error;
 
     // Perhitungan Lmax & Anomali
     final double lmaxToday = _recentReadings.isNotEmpty
@@ -180,7 +181,8 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                     boxShadow: isOnline
                         ? [
                             BoxShadow(
-                              color: const Color(0xFF69F0AE).withValues(alpha: 0.7),
+                              color: const Color(0xFF69F0AE)
+                                  .withValues(alpha: 0.7),
                               blurRadius: 6,
                             ),
                           ]
@@ -212,6 +214,42 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (connectionError != null) ...[
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.redBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppTheme.redHigh.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.wifi_off_rounded,
+                        color: AppTheme.redHigh,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Koneksi API bermasalah: $connectionError',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.redHigh,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
               // 1. Kartu Leq Utama Berdesain Modern
               AcousticMetricCard(
                 reading: currentReading,
@@ -229,7 +267,9 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.grey.withValues(alpha: 0.16)),
+                        border: Border.all(
+                          color: Colors.grey.withValues(alpha: 0.16),
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.02),
@@ -246,10 +286,16 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                               Container(
                                 padding: const EdgeInsets.all(6),
                                 decoration: BoxDecoration(
-                                  color: AppTheme.redHigh.withValues(alpha: 0.1),
+                                  color: AppTheme.redHigh.withValues(
+                                    alpha: 0.1,
+                                  ),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
-                                child: const Icon(Icons.graphic_eq_rounded, color: AppTheme.redHigh, size: 16),
+                                child: const Icon(
+                                  Icons.graphic_eq_rounded,
+                                  color: AppTheme.redHigh,
+                                  size: 16,
+                                ),
                               ),
                               const SizedBox(width: 8),
                               const Expanded(
@@ -257,7 +303,11 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                                   'Lmax Periode',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.textMuted,
+                                  ),
                                 ),
                               ),
                             ],
@@ -267,7 +317,9 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerLeft,
                             child: Text(
-                              lmaxToday > 0 ? '${lmaxToday.toStringAsFixed(1)} dBA' : '--',
+                              lmaxToday > 0
+                                  ? '${lmaxToday.toStringAsFixed(1)} dBA'
+                                  : '--',
                               style: const TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w900,
@@ -276,7 +328,13 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                             ),
                           ),
                           const SizedBox(height: 2),
-                          const Text('Puncak Kebisingan', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                          const Text(
+                            'Puncak Kebisingan',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -288,7 +346,9 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.grey.withValues(alpha: 0.16)),
+                        border: Border.all(
+                          color: Colors.grey.withValues(alpha: 0.16),
+                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(alpha: 0.02),
@@ -305,12 +365,20 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                               Container(
                                 padding: const EdgeInsets.all(6),
                                 decoration: BoxDecoration(
-                                  color: (anomalyCount > 0 ? AppTheme.purpleAnomaly : AppTheme.greenNormal).withValues(alpha: 0.1),
+                                  color:
+                                      (anomalyCount > 0
+                                              ? AppTheme.purpleAnomaly
+                                              : AppTheme.greenNormal)
+                                          .withValues(alpha: 0.1),
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                                 child: Icon(
-                                  anomalyCount > 0 ? Icons.warning_amber_rounded : Icons.psychology_rounded,
-                                  color: anomalyCount > 0 ? AppTheme.purpleAnomaly : AppTheme.greenNormal,
+                                  anomalyCount > 0
+                                      ? Icons.warning_amber_rounded
+                                      : Icons.psychology_rounded,
+                                  color: anomalyCount > 0
+                                      ? AppTheme.purpleAnomaly
+                                      : AppTheme.greenNormal,
                                   size: 16,
                                 ),
                               ),
@@ -320,7 +388,11 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                                   'Anomali TinyML',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.textMuted,
+                                  ),
                                 ),
                               ),
                             ],
@@ -334,12 +406,20 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                               style: TextStyle(
                                 fontSize: 20,
                                 fontWeight: FontWeight.w900,
-                                color: anomalyCount > 0 ? AppTheme.purpleAnomaly : AppTheme.greenNormal,
+                                color: anomalyCount > 0
+                                    ? AppTheme.purpleAnomaly
+                                    : AppTheme.greenNormal,
                               ),
                             ),
                           ),
                           const SizedBox(height: 2),
-                          const Text('Edge AI Inference', style: TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                          const Text(
+                            'Edge AI Inference',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: AppTheme.textMuted,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -354,7 +434,9 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.withValues(alpha: 0.16)),
+                  border: Border.all(
+                    color: Colors.grey.withValues(alpha: 0.16),
+                  ),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.02),
@@ -374,27 +456,43 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                             Container(
                               padding: const EdgeInsets.all(6),
                               decoration: BoxDecoration(
-                                color: AppTheme.primaryBlue.withValues(alpha: 0.1),
+                                color: AppTheme.primaryBlue.withValues(
+                                  alpha: 0.1,
+                                ),
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: const Icon(Icons.show_chart_rounded, color: AppTheme.primaryBlue, size: 16),
+                              child: const Icon(
+                                Icons.show_chart_rounded,
+                                color: AppTheme.primaryBlue,
+                                size: 16,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             const Text(
                               'Tren Cepat Akustik',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ],
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
                           decoration: BoxDecoration(
                             color: AppTheme.darkBlue.withValues(alpha: 0.06),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
                             '${_recentReadings.length} Titik Data',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.textMuted),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textMuted,
+                            ),
                           ),
                         ),
                       ],
@@ -433,7 +531,11 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                             color: AppTheme.greenNormal.withValues(alpha: 0.12),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.location_on_rounded, color: AppTheme.greenNormal, size: 22),
+                          child: const Icon(
+                            Icons.location_on_rounded,
+                            color: AppTheme.greenNormal,
+                            size: 22,
+                          ),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -447,18 +549,24 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                                       _currentLocationName,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: 6),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: AppTheme.softBlueBg,
                                       borderRadius: BorderRadius.circular(6),
                                     ),
                                     child: const Text(
-                                      'GPS Live',
+                                      'GPS IoT',
                                       style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.bold,
@@ -473,7 +581,10 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                                 _currentLocationDetail,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.textMuted,
+                                ),
                               ),
                             ],
                           ),
@@ -487,59 +598,83 @@ class _MonitorDashboardScreenState extends ConsumerState<MonitorDashboardScreen>
                         height: 150,
                         child: Stack(
                           children: [
-                            FlutterMap(
-                              mapController: _miniMapController,
-                              options: MapOptions(
-                                initialCenter: LatLng(_currentLat, _currentLng),
-                                initialZoom: 16.0,
-                                interactionOptions: const InteractionOptions(
-                                  flags: InteractiveFlag.none,
+                            if (_currentLat != 0 && _currentLng != 0) ...[
+                              FlutterMap(
+                                mapController: _miniMapController,
+                                options: MapOptions(
+                                  initialCenter: LatLng(
+                                    _currentLat,
+                                    _currentLng,
+                                  ),
+                                  initialZoom: 16.0,
+                                  interactionOptions: const InteractionOptions(
+                                    flags: InteractiveFlag.none,
+                                  ),
                                 ),
-                              ),
-                              children: [
-                                TileLayer(
-                                  urlTemplate: AppConstants.osmTileUrl,
-                                  userAgentPackageName: AppConstants.osmUserAgent,
-                                ),
-                                MarkerLayer(
-                                  markers: [
-                                    Marker(
-                                      point: LatLng(_currentLat, _currentLng),
-                                      width: 36,
-                                      height: 36,
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.primaryBlue,
-                                          shape: BoxShape.circle,
-                                          border: Border.all(color: Colors.white, width: 2.5),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.25),
-                                              blurRadius: 6,
+                                children: [
+                                  TileLayer(
+                                    urlTemplate: AppConstants.osmTileUrl,
+                                    userAgentPackageName:
+                                        AppConstants.osmUserAgent,
+                                  ),
+                                  MarkerLayer(
+                                    markers: [
+                                      Marker(
+                                        point: LatLng(_currentLat, _currentLng),
+                                        width: 36,
+                                        height: 36,
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.primaryBlue,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: Colors.white,
+                                              width: 2.5,
                                             ),
-                                          ],
-                                        ),
-                                        child: const Icon(
-                                          Icons.my_location_rounded,
-                                          color: Colors.white,
-                                          size: 18,
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(
+                                                  alpha: 0.25,
+                                                ),
+                                                blurRadius: 6,
+                                              ),
+                                            ],
+                                          ),
+                                          child: const Icon(
+                                            Icons.my_location_rounded,
+                                            color: Colors.white,
+                                            size: 18,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            Positioned.fill(
-                              child: Material(
-                                color: Colors.transparent,
-                                child: InkWell(
-                                  onTap: () {
-                                    ref.read(navigationIndexProvider.notifier).setIndex(1);
-                                  },
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              Positioned.fill(
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    onTap: () {
+                                      ref
+                                          .read(
+                                            navigationIndexProvider.notifier,
+                                          )
+                                          .setIndex(1);
+                                    },
+                                  ),
                                 ),
                               ),
-                            ),
+                            ] else
+                              const Center(
+                                child: Text(
+                                  'Peta menunggu GPS fix dari ESP32',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textMuted,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),

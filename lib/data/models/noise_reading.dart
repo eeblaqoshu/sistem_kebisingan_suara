@@ -1,6 +1,6 @@
 import '../../core/utils/acoustic_math.dart';
 
-/// Model pembacaan telemetri tingkat kebisingan dari RTDB (/latest dan /readings)
+/// Model pembacaan telemetri tingkat kebisingan dari API (/latest dan /readings)
 class NoiseReading {
   final String deviceId;
   final int ts; // Epoch detik
@@ -17,6 +17,13 @@ class NoiseReading {
   final bool gpsFix;
   final double latitude;
   final double longitude;
+
+  bool get isFresh {
+    final ageSec = DateTime.now().millisecondsSinceEpoch ~/ 1000 - ts;
+    return ts > 0 && ageSec >= -30 && ageSec <= 120;
+  }
+
+  bool get hasValidGpsFix => gpsFix && latitude != 0 && longitude != 0;
 
   NoiseReading({
     required this.deviceId,
@@ -67,9 +74,11 @@ class NoiseReading {
         if (value is bool) return value;
         if (value is num) return value != 0;
         if (value is String) {
-          return const {'1', 'true', 'yes'}.contains(
-            value.trim().toLowerCase(),
-          );
+          return const {
+            '1',
+            'true',
+            'yes',
+          }.contains(value.trim().toLowerCase());
         }
       }
       return false;

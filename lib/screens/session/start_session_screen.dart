@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../providers/app_providers.dart';
-import '../../data/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Dialog/Layar Mulai Sesi Baru (FR-6)
@@ -14,7 +14,9 @@ class StartSessionDialog extends ConsumerStatefulWidget {
 
 class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
   final _nameCtrl = TextEditingController(text: 'Sesi Pengukuran Kebisingan');
-  final _purposeCtrl = TextEditingController(text: 'Evaluasi Leq lingkungan dan deteksi anomali akustik');
+  final _purposeCtrl = TextEditingController(
+    text: 'Evaluasi Leq lingkungan dan deteksi anomali akustik',
+  );
 
   @override
   void dispose() {
@@ -27,13 +29,20 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
   Widget build(BuildContext context) {
     final nodes = ref.watch(nodesStreamProvider).value ?? [];
     final settings = ref.watch(appSettingsProvider);
-    final locationService = LocationService();
-    final hasGps = locationService.hasValidGps;
-    final lat = locationService.currentLatitude;
-    final lng = locationService.currentLongitude;
+    final reading = ref.watch(latestReadingStreamProvider).value;
+    final gpsReading =
+        reading != null && reading.isFresh && reading.hasValidGpsFix
+        ? reading
+        : null;
+    final hasGps = gpsReading != null;
+    final lat = gpsReading?.latitude ?? 0.0;
+    final lng = gpsReading?.longitude ?? 0.0;
 
     return AlertDialog(
-      title: const Text('Mulai Sesi Pengukuran Baru', style: TextStyle(fontWeight: FontWeight.bold)),
+      title: const Text(
+        'Mulai Sesi Pengukuran Baru',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -41,7 +50,9 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
           children: [
             TextField(
               controller: _nameCtrl,
-              decoration: const InputDecoration(labelText: 'Nama Sesi Pengukuran'),
+              decoration: const InputDecoration(
+                labelText: 'Nama Sesi Pengukuran',
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
@@ -58,14 +69,21 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.my_location_rounded, size: 18, color: AppTheme.primaryBlue),
+                  const Icon(
+                    Icons.my_location_rounded,
+                    size: 18,
+                    color: AppTheme.primaryBlue,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       hasGps
-                          ? 'Lokasi otomatis dari GPS handphone (${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)})'
-                          : 'Lokasi akan diambil otomatis dari GPS handphone saat tersedia.',
-                      style: const TextStyle(fontSize: 11, color: AppTheme.textDark),
+                          ? 'Lokasi dari GPS IoT/ESP32 (${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)})'
+                          : 'Menunggu GPS fix dari perangkat IoT/ESP32.',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.textDark,
+                      ),
                     ),
                   ),
                 ],
@@ -96,13 +114,15 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
             if (_nameCtrl.text.trim().isEmpty) return;
 
             final activeNode = nodes.isNotEmpty ? nodes.first : null;
-            final nodeIds = activeNode != null ? [activeNode.deviceId] : <String>[];
+            final nodeIds = activeNode != null
+                ? [activeNode.deviceId]
+                : <String>[];
             final calibSnapshot = activeNode != null
                 ? {
                     activeNode.deviceId: {
                       'gain': activeNode.calibGain,
                       'offset': activeNode.calibOffset,
-                    }
+                    },
                   }
                 : <String, dynamic>{};
 
@@ -111,11 +131,13 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
               'red': settings.thresholdRed,
             };
 
-            final gpsLocationIds = locationService.hasValidGps
+            final gpsLocationIds = hasGps
                 ? ['gps_${lat.toStringAsFixed(5)}_${lng.toStringAsFixed(5)}']
                 : <String>[];
 
-            await ref.read(activeSessionProvider.notifier).startSession(
+            await ref
+                .read(activeSessionProvider.notifier)
+                .startSession(
                   name: _nameCtrl.text.trim(),
                   purpose: _purposeCtrl.text.trim(),
                   nodeIds: nodeIds,

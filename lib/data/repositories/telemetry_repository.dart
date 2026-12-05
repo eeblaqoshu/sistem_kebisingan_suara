@@ -3,11 +3,15 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../core/config/app_constants.dart';
 import '../models/noise_reading.dart';
 
 /// Repository telemetri dari API ESP32/HTTP/MySQL.
 class TelemetryRepository {
-  static const String _apiUrl = String.fromEnvironment('TELEMETRY_API_URL');
+  static const String _apiUrl = String.fromEnvironment(
+    'TELEMETRY_API_URL',
+    defaultValue: AppConstants.defaultTelemetryApiUrl,
+  );
   static const String _apiKey = String.fromEnvironment('TELEMETRY_API_KEY');
 
   TelemetryRepository();

@@ -4,6 +4,13 @@ declare(strict_types=1);
 
 header('Content-Type: application/json');
 header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Accept, X-GEOLEQ-KEY');
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
 
 $host = getenv('MYSQL_HOST') ?: '127.0.0.1';
 $port = (int) (getenv('MYSQL_PORT') ?: 3306);
@@ -27,6 +34,8 @@ try {
         [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+            PDO::ATTR_STRINGIFY_FETCHES => false,
         ],
     );
 } catch (Throwable $error) {
@@ -151,7 +160,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         respond(400, ['error' => 'device_id dan ts wajib diisi']);
     }
 
-    $timestampIso = (string) ($body['timestampIso'] ?? $body['timestamp'] ?? date('c', $ts));
+    $rawTimestamp = trim((string) ($body['timestampIso'] ?? $body['timestamp_iso'] ?? $body['timestamp'] ?? ''));
+    $timestampIso = ($rawTimestamp !== '' && !ctype_digit($rawTimestamp))
+        ? $rawTimestamp
+        : date('c', $ts);
     $category = (string) ($body['category'] ?? 'green');
     $isAnomaly = !empty($body['is_anomaly']) || !empty($body['isAnomaly']) ? 1 : 0;
     $anomalyType = (string) ($body['anomaly_type'] ?? $body['anomalyType'] ?? 'normal');

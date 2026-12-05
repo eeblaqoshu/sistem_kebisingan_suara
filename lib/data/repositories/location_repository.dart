@@ -3,11 +3,15 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../core/config/app_constants.dart';
 import '../models/location_point.dart';
 
 /// Repository titik lokasi dari server dan perangkat nyata.
 class LocationRepository {
-  static const String _apiUrl = String.fromEnvironment('TELEMETRY_API_URL');
+  static const String _apiUrl = String.fromEnvironment(
+    'TELEMETRY_API_URL',
+    defaultValue: AppConstants.defaultTelemetryApiUrl,
+  );
   static const String _apiKey = String.fromEnvironment('TELEMETRY_API_KEY');
   final List<LocationPoint> _points = [];
 
@@ -49,12 +53,8 @@ class LocationRepository {
           for (final value in rows) {
             if (value is! Map) continue;
             final map = Map<String, dynamic>.from(value);
-            final lat = map['latitude'] is num
-                ? (map['latitude'] as num).toDouble()
-                : 0.0;
-            final lng = map['longitude'] is num
-                ? (map['longitude'] as num).toDouble()
-                : 0.0;
+            final lat = _toDouble(map['latitude']);
+            final lng = _toDouble(map['longitude']);
             if (lat == 0 && lng == 0) continue;
             points.add(
               LocationPoint(
@@ -110,5 +110,11 @@ class LocationRepository {
       throw Exception('Gagal menyimpan lokasi: HTTP ${response.statusCode}');
     }
     _points.add(point);
+  }
+
+  static double _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
   }
 }

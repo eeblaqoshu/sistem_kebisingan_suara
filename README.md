@@ -5,7 +5,7 @@ LCD 1602 I2C, dan WiFi.
 
 ## Integrasi ESP32
 
-Sketsa siap pakai tersedia di `esp32/geo_leq_node.ino`. Sketsa membaca:
+Firmware membaca:
 
 - Tingkat kebisingan perkiraan dBA dari MAX4466 pada GPIO35
 - Peak-to-peak ADC dan rata-rata ADC mentah
@@ -21,7 +21,17 @@ Konfigurasi ESP32:
 
 ESP32 mengirim `POST` JSON ke endpoint HTTP, misalnya:
 
-`http://192.168.1.10/geoleq/api/telemetry.php`
+`http://192.168.1.241/geoleq/api/telemetry.php`
+
+Koordinat lokasi pada dashboard dan awal sesi pengukuran diambil dari field
+`gps_fix`, `latitude`, dan `longitude` yang dikirim GPS NEO-6M melalui ESP32.
+Peta juga mengutamakan koordinat GPS ESP32 yang masih baru; posisi GPS ponsel
+ditampilkan terpisah sebagai penanda lokasi ponsel.
+
+Grafik tren mengambil data historis dari endpoint `/readings/<DEVICE_ID>` untuk
+rentang 1 jam, 24 jam, atau 7 hari, lalu memperbaruinya berkala dari telemetri
+terkini. Tabel `telemetry_readings` harus berisi data ESP32 untuk menampilkan
+grafik historis.
 
 Endpoint kemudian menyimpan pembacaan ke MySQL pada tabel:
 
@@ -44,8 +54,8 @@ koneksi MySQL langsung dari aplikasi desktop/emulator, gunakan:
 
 ```powershell
 flutter run `
-  --dart-define=TELEMETRY_API_URL=http://192.168.1.10/geoleq/api/telemetry.php `
-  --dart-define=MYSQL_HOST=192.168.1.10 `
+  --dart-define=TELEMETRY_API_URL=http://192.168.1.241/geoleq/api/telemetry.php `
+  --dart-define=MYSQL_HOST=192.168.1.241 `
   --dart-define=MYSQL_PORT=3306 `
   --dart-define=MYSQL_USER=geoleq `
   --dart-define=MYSQL_PASSWORD=geoleq123 `
@@ -98,11 +108,26 @@ Gunakan pola data berikut pada setiap pembacaan:
 Konfigurasikan base URL API HTTP saat menjalankan atau membangun aplikasi:
 
 ```powershell
-flutter run --dart-define=TELEMETRY_API_URL=http://192.168.1.10/geoleq/api/telemetry.php
+flutter run --dart-define=TELEMETRY_API_URL=http://192.168.1.241/geoleq/api/telemetry.php
 ```
 
 Jangan tambahkan URL `.json` atau `/latest` pada nilai `TELEMETRY_API_URL`.
 Jika variabel tidak diisi, aplikasi tidak akan menampilkan telemetri: aplikasi akan meminta konfigurasi API dan menunggu data perangkat nyata.
+
+IP di contoh harus diganti dengan IPv4 Wi-Fi komputer yang menjalankan XAMPP
+(`ipconfig` untuk melihatnya). URL yang sama harus dipakai pada firmware ESP32,
+misalnya:
+
+```cpp
+const char* TELEMETRY_API_URL =
+    "http://192.168.1.241/geoleq/api/telemetry.php";
+```
+
+Setelah mengubah URL di firmware, unggah ulang ke ESP32. Dari Serial Monitor,
+pastikan pengiriman menampilkan HTTP 200 dan respons JSON
+`{"success":true,...}`. Kemudian periksa `/nodes`; nilai `ts` harus berubah
+setiap kali ada kiriman baru. Pastikan komputer dan ESP32 berada pada jaringan
+yang sama dan Apache diizinkan oleh Windows Firewall.
 
 ## Getting Started
 

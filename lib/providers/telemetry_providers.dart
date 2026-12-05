@@ -7,10 +7,12 @@ import 'node_providers.dart';
 final latestReadingStreamProvider = StreamProvider.autoDispose<NoiseReading>((ref) {
   var selectedNode = ref.watch(selectedNodeIdProvider);
   if (selectedNode.isEmpty) {
-    final nodes = ref.watch(nodesStreamProvider).value;
-    if (nodes != null && nodes.isNotEmpty) {
-      selectedNode = nodes.first.deviceId;
-    }
+    selectedNode = ref.watch(
+      nodesStreamProvider.select((async) {
+        final nodes = async.value;
+        return (nodes != null && nodes.isNotEmpty) ? nodes.first.deviceId : '';
+      }),
+    );
   }
   final repo = ref.watch(telemetryRepoProvider);
   final sessionRepo = ref.watch(sessionRepoProvider);
