@@ -70,7 +70,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
         selectedIndex: currentIndex,
         onDestinationSelected: (idx) =>
             ref.read(navigationIndexProvider.notifier).setIndex(idx),
-        destinations: const [
+       destinations: const [
           NavigationDestination(
             icon: Icon(Icons.speed_outlined),
             selectedIcon: Icon(Icons.speed),

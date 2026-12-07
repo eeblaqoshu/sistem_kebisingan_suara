@@ -3,16 +3,42 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
 import '../models/noise_reading.dart';
 import '../services/dummy_telemetry_service.dart';
+import '../services/esp32_http_service.dart';
 
-/// Repository telemetri RTDB dengan fallback transparan ke simulator dummy
+/// Repository telemetri RTDB / ESP32 Direct HTTP dengan fallback transparan ke simulator dummy
 class TelemetryRepository {
   final FirebaseDatabase? rtdb;
   final DummyTelemetryService _dummyService = DummyTelemetryService();
+  final Esp32HttpService _esp32Service = Esp32HttpService();
 
   TelemetryRepository({this.rtdb});
 
-  /// Stream pembacaan terkini dari RTDB (/latest/{deviceId})
-  Stream<NoiseReading> streamLatestReading(String deviceId) {
+  /// Stream pembacaan terkini (prioritas: ESP32 Direct HTTP -> Firebase RTDB -> Dummy Simulator)
+  Stream<NoiseReading> streamLatestReading(
+    String deviceId, {
+    String? esp32Ip,
+    bool useEsp32Direct = false,
+    double calibGain = 1.0,
+    double calibOffset = 0.0,
+    double thresholdYellow = 55.0,
+    double thresholdRed = 70.0,
+  }) {
+    final normalizedIp = Esp32HttpService.normalizeIp(esp32Ip ?? '');
+    if (useEsp32Direct && normalizedIp.isNotEmpty) {
+      _dummyService.stop();
+      _esp32Service.start(
+        ip: normalizedIp,
+        deviceId: deviceId,
+        calibGain: calibGain,
+        calibOffset: calibOffset,
+        thresholdYellow: thresholdYellow,
+        thresholdRed: thresholdRed,
+      );
+      return _esp32Service.stream;
+    }
+
+    _esp32Service.stop();
+
     if (Firebase.apps.isNotEmpty && rtdb != null) {
       try {
         final ref = rtdb!.ref('latest/$deviceId');
