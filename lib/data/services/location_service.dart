@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:geolocator/geolocator.dart';
-import '../../core/config/app_constants.dart';
 
 /// Status ketersediaan lokasi GPS perangkat
 enum LocationStatus {
@@ -123,11 +122,11 @@ class LocationService {
     } catch (_) {}
   }
 
-  /// Mendapatkan koordinat latitude saat ini (fallback ke default Polines jika belum ada izin)
-  double get currentLatitude => _currentPosition?.latitude ?? AppConstants.defaultLatitude;
+  /// Koordinat hanya berasal dari GPS perangkat.
+  double get currentLatitude => _currentPosition?.latitude ?? 0.0;
 
-  /// Mendapatkan koordinat longitude saat ini (fallback ke default Polines jika belum ada izin)
-  double get currentLongitude => _currentPosition?.longitude ?? AppConstants.defaultLongitude;
+  /// Koordinat hanya berasal dari GPS perangkat.
+  double get currentLongitude => _currentPosition?.longitude ?? 0.0;
 
   bool get hasValidGps => _currentPosition != null;
 

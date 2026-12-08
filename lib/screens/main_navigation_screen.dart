@@ -192,7 +192,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
 
                 final report = await ref.read(sessionRepoProvider).endSession(
                       sessionReadings: readings,
-                      locationName: 'Kampus Polines Tembalang',
+                      locationName: 'Area Pengukuran',
                     );
 
                 await ref.read(activeSessionProvider.notifier).endSession();

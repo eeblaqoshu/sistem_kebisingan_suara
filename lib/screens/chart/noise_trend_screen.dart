@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -18,20 +21,74 @@ class NoiseTrendScreen extends ConsumerStatefulWidget {
 class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
   static const List<String> _ranges = ['1 Jam', '24 Jam', '7 Hari'];
   String _selectedRange = '1 Jam';
+  List<NoiseReading> _chartReadings = [];
+  bool _historyLoading = false;
+  Object? _historyError;
+  String _activeDeviceId = '';
+  int _loadGeneration = 0;
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_activeDeviceId.isNotEmpty) {
+        _loadHistory(_activeDeviceId, showLoading: false);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final bufferReadings = ref.watch(sessionReadingsBufferProvider);
+    final nodesAsync = ref.watch(nodesStreamProvider);
+    final selectedNodeId = ref.watch(selectedNodeIdProvider);
+    final readingAsync = ref.watch(latestReadingStreamProvider);
     final events = ref.watch(activeEventsProvider);
     final settings = ref.watch(appSettingsProvider);
     final activeSession = ref.watch(activeSessionProvider);
+    final nodes = nodesAsync.value ?? [];
+    final deviceId = selectedNodeId.isNotEmpty
+        ? selectedNodeId
+        : (nodes.isNotEmpty ? nodes.first.deviceId : '');
 
     final spots = <FlSpot>[];
-    for (int i = 0; i < bufferReadings.length; i++) {
-      spots.add(FlSpot(i.toDouble(), bufferReadings[i].leqDba));
+    for (int i = 0; i < _chartReadings.length; i++) {
+      spots.add(FlSpot(i.toDouble(), _chartReadings[i].leqDba));
     }
 
-    final stats = _computeStats(bufferReadings);
+    final stats = _computeStats(_chartReadings);
+    final latestReading = readingAsync.value;
+    final latestAgeSec = latestReading == null
+        ? null
+        : DateTime.now().millisecondsSinceEpoch ~/ 1000 - latestReading.ts;
+    final isLive =
+        latestAgeSec != null && latestAgeSec >= -30 && latestAgeSec <= 30;
+
+    ref.listen(latestReadingStreamProvider, (previous, next) {
+      next.whenData(_mergeLiveReading);
+    });
+
+    if (deviceId != _activeDeviceId) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || deviceId == _activeDeviceId) return;
+        _activeDeviceId = deviceId;
+        if (deviceId.isEmpty) {
+          setState(() {
+            _chartReadings = [];
+            _historyLoading = false;
+            _historyError = null;
+          });
+        } else {
+          _loadHistory(deviceId);
+        }
+      });
+    }
 
     return Scaffold(
       backgroundColor: AppTheme.surfaceLight,
@@ -41,26 +98,34 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
-            child: _buildLiveBadge(bufferReadings.isNotEmpty),
+            child: _buildLiveBadge(isLive),
           ),
         ],
       ),
       body: SingleChildScrollView(
         // Beri ruang bawah agar tidak tertutup FAB "Mulai Sesi" saat sesi belum aktif
-        padding: EdgeInsets.fromLTRB(16, 8, 16, activeSession == null ? 92 : 24),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          activeSession == null ? 92 : 24,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildRangeSelector(),
+            _buildRangeSelector(deviceId),
             const SizedBox(height: 14),
             _buildSummaryRow(stats),
             const SizedBox(height: 14),
             _buildChartCard(
-              bufferReadings: bufferReadings,
+              readings: _chartReadings,
               spots: spots,
               thresholdYellow: settings.thresholdYellow,
               thresholdRed: settings.thresholdRed,
               anomalyCount: stats.anomalyCount,
+              loading: _historyLoading,
+              error: _historyError,
+              deviceId: deviceId,
             ),
             if (events.isNotEmpty) ...[
               const SizedBox(height: 14),
@@ -70,6 +135,76 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
         ),
       ),
     );
+  }
+
+  int get _rangeSeconds => switch (_selectedRange) {
+    '24 Jam' => 24 * 60 * 60,
+    '7 Hari' => 7 * 24 * 60 * 60,
+    _ => 60 * 60,
+  };
+
+  Future<void> _loadHistory(String deviceId, {bool showLoading = true}) async {
+    if (deviceId.isEmpty) return;
+    final generation = ++_loadGeneration;
+    final endTs = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final startTs = endTs - _rangeSeconds;
+
+    if (showLoading && mounted) {
+      setState(() {
+        _chartReadings = [];
+        _historyLoading = true;
+        _historyError = null;
+      });
+    }
+
+    try {
+      final readings = await ref
+          .read(telemetryRepoProvider)
+          .fetchReadingsInRange(
+            deviceId: deviceId,
+            startTs: startTs,
+            endTs: endTs,
+          );
+      if (!mounted ||
+          generation != _loadGeneration ||
+          deviceId != _activeDeviceId) {
+        return;
+      }
+      setState(() {
+        _chartReadings = readings;
+        _historyLoading = false;
+        _historyError = null;
+      });
+    } catch (error) {
+      if (!mounted ||
+          generation != _loadGeneration ||
+          deviceId != _activeDeviceId) {
+        return;
+      }
+      setState(() {
+        _historyLoading = false;
+        _historyError = error;
+      });
+    }
+  }
+
+  void _mergeLiveReading(NoiseReading reading) {
+    if (!mounted || reading.deviceId != _activeDeviceId) return;
+    final nowTs = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final minTs = nowTs - _rangeSeconds;
+    if (reading.ts < minTs || reading.ts > nowTs + 30) return;
+
+    final updated = [..._chartReadings];
+    final existingIndex = updated.indexWhere((item) => item.ts == reading.ts);
+    if (existingIndex >= 0) {
+      updated[existingIndex] = reading;
+    } else {
+      updated.add(reading);
+    }
+    updated.sort((a, b) => a.ts.compareTo(b.ts));
+    setState(() {
+      _chartReadings = updated;
+    });
   }
 
   Widget _buildLiveBadge(bool hasData) {
@@ -103,7 +238,7 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
     );
   }
 
-  Widget _buildRangeSelector() {
+  Widget _buildRangeSelector(String deviceId) {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
@@ -115,7 +250,11 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
           final isSelected = _selectedRange == range;
           return Expanded(
             child: GestureDetector(
-              onTap: () => setState(() => _selectedRange = range),
+              onTap: () {
+                if (_selectedRange == range) return;
+                setState(() => _selectedRange = range);
+                _loadHistory(deviceId);
+              },
               behavior: HitTestBehavior.opaque,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
@@ -140,7 +279,9 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                    color: isSelected ? AppTheme.primaryBlue : AppTheme.textMuted,
+                    color: isSelected
+                        ? AppTheme.primaryBlue
+                        : AppTheme.textMuted,
                   ),
                 ),
               ),
@@ -161,7 +302,9 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
         Expanded(
           child: _buildStatTile(
             label: 'Terkini',
-            value: stats.latest != null ? '${Formatters.formatDb(stats.latest)} dBA' : '--',
+            value: stats.latest != null
+                ? '${Formatters.formatDb(stats.latest)} dBA'
+                : '--',
             accentColor: latestColor,
             icon: Icons.graphic_eq_rounded,
           ),
@@ -170,7 +313,9 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
         Expanded(
           child: _buildStatTile(
             label: 'Rata-rata',
-            value: stats.average != null ? '${Formatters.formatDb(stats.average)} dBA' : '--',
+            value: stats.average != null
+                ? '${Formatters.formatDb(stats.average)} dBA'
+                : '--',
             accentColor: AppTheme.primaryBlue,
             icon: Icons.analytics_outlined,
           ),
@@ -179,7 +324,9 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
         Expanded(
           child: _buildStatTile(
             label: 'Puncak',
-            value: stats.max != null ? '${Formatters.formatDb(stats.max)} dBA' : '--',
+            value: stats.max != null
+                ? '${Formatters.formatDb(stats.max)} dBA'
+                : '--',
             accentColor: stats.max != null && stats.max! > 70
                 ? AppTheme.redHigh
                 : AppTheme.yellowMedium,
@@ -240,7 +387,9 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: accentColor == AppTheme.textMuted ? AppTheme.textDark : accentColor,
+                color: accentColor == AppTheme.textMuted
+                    ? AppTheme.textDark
+                    : accentColor,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -251,14 +400,19 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
   }
 
   Widget _buildChartCard({
-    required List<NoiseReading> bufferReadings,
+    required List<NoiseReading> readings,
     required List<FlSpot> spots,
     required double thresholdYellow,
     required double thresholdRed,
     required int anomalyCount,
+    required bool loading,
+    required Object? error,
+    required String deviceId,
   }) {
     final bounds = _computeYBounds(spots, thresholdYellow, thresholdRed);
-    final bottomInterval = spots.length > 6 ? (spots.length / 4).ceilToDouble() : 1.0;
+    final bottomInterval = spots.length > 6
+        ? (spots.length / 4).ceilToDouble()
+        : 1.0;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
@@ -293,15 +447,23 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Rentang $_selectedRange • ${bufferReadings.length} sampel',
-                      style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+                      deviceId.isEmpty
+                          ? 'Menunggu perangkat ESP32...'
+                          : 'Rentang $_selectedRange • ${readings.length} sampel • $deviceId',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.textMuted,
+                      ),
                     ),
                   ],
                 ),
               ),
               if (anomalyCount > 0)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppTheme.purpleBg,
                     borderRadius: BorderRadius.circular(20),
@@ -309,7 +471,11 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.bolt_rounded, size: 13, color: AppTheme.purpleAnomaly),
+                      const Icon(
+                        Icons.bolt_rounded,
+                        size: 13,
+                        color: AppTheme.purpleAnomaly,
+                      ),
                       const SizedBox(width: 3),
                       Text(
                         '$anomalyCount Anomali',
@@ -331,10 +497,22 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _buildLegendChip('Normal <55', AppTheme.greenNormal, AppTheme.greenBg),
-              _buildLegendChip('Sedang 55-70', AppTheme.yellowMedium, AppTheme.yellowBg),
+              _buildLegendChip(
+                'Normal <55',
+                AppTheme.greenNormal,
+                AppTheme.greenBg,
+              ),
+              _buildLegendChip(
+                'Sedang 55-70',
+                AppTheme.yellowMedium,
+                AppTheme.yellowBg,
+              ),
               _buildLegendChip('Tinggi >70', AppTheme.redHigh, AppTheme.redBg),
-              _buildLegendChip('Anomali', AppTheme.purpleAnomaly, AppTheme.purpleBg),
+              _buildLegendChip(
+                'Anomali',
+                AppTheme.purpleAnomaly,
+                AppTheme.purpleBg,
+              ),
             ],
           ),
           const SizedBox(height: 18),
@@ -342,7 +520,7 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
           SizedBox(
             height: 310,
             child: spots.isEmpty
-                ? _buildEmptyChartState()
+                ? _buildEmptyChartState(loading: loading, error: error)
                 : LineChart(
                     LineChartData(
                       minY: bounds.minY,
@@ -390,13 +568,15 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                             interval: bottomInterval,
                             getTitlesWidget: (val, meta) {
                               final idx = val.toInt();
-                              if (idx < 0 || idx >= bufferReadings.length) {
+                              if (idx < 0 || idx >= readings.length) {
                                 return const SizedBox.shrink();
                               }
-                              final ts = bufferReadings[idx].ts;
+                              final ts = readings[idx].ts;
                               final label = ts > 0
                                   ? DateFormat('HH:mm').format(
-                                      DateTime.fromMillisecondsSinceEpoch(ts * 1000),
+                                      DateTime.fromMillisecondsSinceEpoch(
+                                        ts * 1000,
+                                      ),
                                     )
                                   : '#$idx';
                               return Padding(
@@ -413,21 +593,31 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                             },
                           ),
                         ),
-                        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                        rightTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
+                        topTitles: const AxisTitles(
+                          sideTitles: SideTitles(showTitles: false),
+                        ),
                       ),
                       extraLinesData: ExtraLinesData(
                         horizontalLines: [
                           HorizontalLine(
                             y: thresholdYellow,
-                            color: AppTheme.yellowMedium.withValues(alpha: 0.65),
+                            color: AppTheme.yellowMedium.withValues(
+                              alpha: 0.65,
+                            ),
                             strokeWidth: 1.5,
                             dashArray: const [6, 4],
                             label: HorizontalLineLabel(
                               show: true,
                               alignment: Alignment.topRight,
-                              padding: const EdgeInsets.only(right: 4, bottom: 2),
-                              labelResolver: (line) => 'Sedang (${thresholdYellow.toInt()} dBA)',
+                              padding: const EdgeInsets.only(
+                                right: 4,
+                                bottom: 2,
+                              ),
+                              labelResolver: (line) =>
+                                  'Sedang (${thresholdYellow.toInt()} dBA)',
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: AppTheme.yellowMedium,
@@ -443,8 +633,12 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                             label: HorizontalLineLabel(
                               show: true,
                               alignment: Alignment.topRight,
-                              padding: const EdgeInsets.only(right: 4, bottom: 2),
-                              labelResolver: (line) => 'Tinggi (${thresholdRed.toInt()} dBA)',
+                              padding: const EdgeInsets.only(
+                                right: 4,
+                                bottom: 2,
+                              ),
+                              labelResolver: (line) =>
+                                  'Tinggi (${thresholdRed.toInt()} dBA)',
                               style: const TextStyle(
                                 fontSize: 10,
                                 color: AppTheme.redHigh,
@@ -479,8 +673,8 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                             show: true,
                             checkToShowDot: (spot, barData) {
                               final index = spot.x.toInt();
-                              if (index >= 0 && index < bufferReadings.length) {
-                                return bufferReadings[index].isAnomaly;
+                              if (index >= 0 && index < readings.length) {
+                                return readings[index].isAnomaly;
                               }
                               return false;
                             },
@@ -501,31 +695,39 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                           return spotIndexes.map((index) {
                             return TouchedSpotIndicatorData(
                               FlLine(
-                                color: AppTheme.primaryBlue.withValues(alpha: 0.35),
+                                color: AppTheme.primaryBlue.withValues(
+                                  alpha: 0.35,
+                                ),
                                 strokeWidth: 1.5,
                                 dashArray: const [3, 3],
                               ),
                               FlDotData(
                                 getDotPainter: (spot, percent, barData, idx) =>
                                     FlDotCirclePainter(
-                                  radius: 5.5,
-                                  color: AppTheme.primaryBlue,
-                                  strokeWidth: 2.5,
-                                  strokeColor: Colors.white,
-                                ),
+                                      radius: 5.5,
+                                      color: AppTheme.primaryBlue,
+                                      strokeWidth: 2.5,
+                                      strokeColor: Colors.white,
+                                    ),
                               ),
                             );
                           }).toList();
                         },
                         touchTooltipData: LineTouchTooltipData(
-                          getTooltipColor: (_) => AppTheme.textDark.withValues(alpha: 0.92),
+                          getTooltipColor: (_) =>
+                              AppTheme.textDark.withValues(alpha: 0.92),
                           tooltipBorderRadius: BorderRadius.circular(10),
-                          tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          tooltipPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           getTooltipItems: (touchedSpots) {
                             return touchedSpots.map((touched) {
                               final index = touched.spotIndex;
-                              final r = bufferReadings[index];
-                              final anomalyNote = r.isAnomaly ? ' • Anomali' : '';
+                              final r = readings[index];
+                              final anomalyNote = r.isAnomaly
+                                  ? ' • Anomali'
+                                  : '';
                               return LineTooltipItem(
                                 '${Formatters.formatDb(r.leqDba)} dBA$anomalyNote\n',
                                 const TextStyle(
@@ -537,7 +739,9 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                                   TextSpan(
                                     text: Formatters.formatTimeOnly(r.ts),
                                     style: TextStyle(
-                                      color: Colors.white.withValues(alpha: 0.78),
+                                      color: Colors.white.withValues(
+                                        alpha: 0.78,
+                                      ),
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -557,21 +761,33 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
     );
   }
 
-  Widget _buildEmptyChartState() {
+  Widget _buildEmptyChartState({
+    required bool loading,
+    required Object? error,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.surfaceLight,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: const Center(
+      child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.show_chart_rounded, size: 36, color: AppTheme.textMuted),
-            SizedBox(height: 8),
+            Icon(
+              Icons.show_chart_rounded,
+              size: 36,
+              color: error == null ? AppTheme.textMuted : AppTheme.redHigh,
+            ),
+            const SizedBox(height: 8),
             Text(
-              'Mengumpulkan data telemetri...',
-              style: TextStyle(
+              error != null
+                  ? 'Gagal memuat data: $error'
+                  : loading
+                  ? 'Memuat riwayat telemetri...'
+                  : 'Belum ada data telemetri pada rentang ini.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.textMuted,
@@ -635,7 +851,11 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
               color: AppTheme.primaryBlue.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.history_rounded, size: 18, color: AppTheme.primaryBlue),
+            child: const Icon(
+              Icons.history_rounded,
+              size: 18,
+              color: AppTheme.primaryBlue,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -644,7 +864,11 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
               children: [
                 const Text(
                   'Kejadian Terakhir',
-                  style: TextStyle(fontSize: 11, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(

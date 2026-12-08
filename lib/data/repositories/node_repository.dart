@@ -1,64 +1,152 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../../core/config/env_config.dart';
 import '../models/node_device.dart';
 
-/// Repository untuk manajemen perangkat node ESP32 di Firestore
+/// Repository node dari perangkat ESP32 yang tercatat server.
 class NodeRepository {
-  final FirebaseFirestore? firestore;
+  String get _apiUrl => EnvConfig.telemetryApiUrl;
+  String get _apiKey => EnvConfig.telemetryApiKey;
+  final List<NodeDevice> _nodes = [];
 
-  // In-memory fallback untuk testing lokal (1 perangkat ESP32)
-  final List<NodeDevice> _mockNodes = [
-    NodeDevice(
-      deviceId: 'NODE_POLINES_01',
-      name: 'Node ESP32 GeoLeq',
-      locationName: 'Gerbang Utama Polines Tembalang',
-      calibGain: 1.0,
-      calibOffset: -1.2,
-      notes: 'ESP32 DevKitC V4 32U + MAX4466 + Antena 2.4GHz',
-      locationPointId: 'loc_polines_gate',
-      isOnline: true,
-      rssi: -62,
-      uptimeSec: 3640,
-    ),
-  ];
+  NodeRepository();
 
-  NodeRepository({this.firestore});
+  Map<String, String> get _headers => {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        if (_apiKey.isNotEmpty) 'X-GEOLEQ-KEY': _apiKey,
+      };
 
   Stream<List<NodeDevice>> streamNodes() {
-    if (Firebase.apps.isNotEmpty && firestore != null) {
-      try {
-        return firestore!
-            .collection('nodes')
-            .snapshots()
-            .map((snapshot) => snapshot.docs.map((doc) => NodeDevice.fromFirestore(doc.data(), doc.id)).toList());
-      } catch (_) {}
+    if (_apiUrl.isEmpty) {
+      return Stream<List<NodeDevice>>.error(
+        StateError('TELEMETRY_API_URL belum dikonfigurasi.'),
+      );
     }
-    return Stream.value(_mockNodes);
+
+    final controller = StreamController<List<NodeDevice>>.broadcast();
+    Timer? timer;
+
+    Future<void> fetchNodes() async {
+      try {
+        final uri = Uri.parse(_apiUrl).replace(
+          queryParameters: {'action': 'nodes'},
+        );
+        final response = await http.get(uri, headers: _headers);
+        if (response.statusCode != 200) {
+          controller.addError(
+            Exception('Gagal memuat node: HTTP ${response.statusCode}'),
+          );
+          return;
+        }
+
+        final decoded = jsonDecode(response.body);
+        final rows = decoded is Map ? decoded['data'] : null;
+        final nodes = <NodeDevice>[];
+        if (rows is List) {
+          for (final value in rows) {
+            if (value is! Map) continue;
+            final map = Map<String, dynamic>.from(value);
+            final deviceId = (map['device_id'] ?? map['deviceId'] ?? '').toString();
+            if (deviceId.isEmpty) continue;
+            final onlineValue = map['is_online'];
+            final isOnline = onlineValue == true ||
+                (onlineValue is num && onlineValue != 0) ||
+                onlineValue?.toString() == '1' ||
+                onlineValue?.toString().toLowerCase() == 'true';
+            nodes.add(
+              NodeDevice(
+                deviceId: deviceId,
+                name: (map['name'] ?? 'Node $deviceId').toString(),
+                locationName: (map['location_name'] ?? map['locationName'] ?? '').toString(),
+                calibGain: _toDouble(map['calib_gain'], fallback: 1.0),
+                calibOffset: _toDouble(map['calib_offset'], fallback: 0.0),
+                notes: (map['notes'] ?? '').toString(),
+                locationPointId: (map['location_point_id'] ?? '').toString(),
+                lastSeenTs: _toNullableInt(map['ts']),
+                isOnline: isOnline,
+                rssi: _toNullableInt(map['wifi_rssi']),
+                uptimeSec: _toNullableInt(map['uptime_sec']),
+              ),
+            );
+          }
+        }
+        _nodes
+          ..clear()
+          ..addAll(nodes);
+        controller.add(List<NodeDevice>.unmodifiable(_nodes));
+      } catch (error) {
+        controller.addError(error);
+      }
+    }
+
+    controller.onListen = () {
+      fetchNodes();
+      timer = Timer.periodic(const Duration(seconds: 5), (_) => fetchNodes());
+    };
+    controller.onCancel = () => timer?.cancel();
+    return controller.stream;
   }
 
   Future<void> saveNode(NodeDevice node) async {
-    if (Firebase.apps.isNotEmpty && firestore != null) {
-      try {
-        await firestore!.collection('nodes').doc(node.deviceId).set(node.toFirestore());
-        return;
-      } catch (_) {}
+    if (_apiUrl.isEmpty) {
+      throw StateError('TELEMETRY_API_URL belum dikonfigurasi.');
+    }
+    final uri = Uri.parse(_apiUrl).replace(
+      queryParameters: {'action': 'nodes', 'device_id': node.deviceId},
+    );
+    final response = await http.post(
+      uri,
+      headers: _headers,
+      body: jsonEncode({
+        'name': node.name,
+        'location_name': node.locationName,
+        'calib_gain': node.calibGain,
+        'calib_offset': node.calibOffset,
+        'notes': node.notes,
+        'location_point_id': node.locationPointId,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Gagal menyimpan node: HTTP ${response.statusCode}');
     }
 
-    final index = _mockNodes.indexWhere((n) => n.deviceId == node.deviceId);
+    final index = _nodes.indexWhere((n) => n.deviceId == node.deviceId);
     if (index >= 0) {
-      _mockNodes[index] = node;
+      _nodes[index] = node;
     } else {
-      _mockNodes.add(node);
+      _nodes.add(node);
     }
   }
 
   Future<void> deleteNode(String deviceId) async {
-    if (Firebase.apps.isNotEmpty && firestore != null) {
-      try {
-        await firestore!.collection('nodes').doc(deviceId).delete();
-        return;
-      } catch (_) {}
+    if (_apiUrl.isEmpty) {
+      throw StateError('TELEMETRY_API_URL belum dikonfigurasi.');
     }
-    _mockNodes.removeWhere((n) => n.deviceId == deviceId);
+    final uri = Uri.parse(_apiUrl).replace(
+      queryParameters: {'action': 'nodes', 'device_id': deviceId},
+    );
+    final request = http.Request('DELETE', uri)..headers.addAll(_headers);
+    final streamed = await request.send();
+    final response = await http.Response.fromStream(streamed);
+    if (response.statusCode != 200) {
+      throw Exception('Gagal menghapus node: HTTP ${response.statusCode}');
+    }
+    _nodes.removeWhere((n) => n.deviceId == deviceId);
+  }
+
+  static double _toDouble(dynamic value, {required double fallback}) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? fallback;
+    return fallback;
+  }
+
+  static int? _toNullableInt(dynamic value) {
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
   }
 }
