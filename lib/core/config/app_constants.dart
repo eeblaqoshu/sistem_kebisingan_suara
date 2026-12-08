@@ -32,5 +32,5 @@ class AppConstants {
 
   // Default Endpoint API Telemetri ESP32 / PHP
   static const String defaultTelemetryApiUrl =
-      'http://192.168.1.241/geoleq/api/telemetry.php';
+      'http://172.29.170.151/internet_of_things/geoleq/telemetry.php';
 }

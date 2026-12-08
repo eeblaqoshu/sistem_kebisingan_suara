@@ -3,16 +3,13 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../../core/config/app_constants.dart';
+import '../../core/config/env_config.dart';
 import '../models/noise_reading.dart';
 
 /// Repository telemetri dari API ESP32/HTTP/MySQL.
 class TelemetryRepository {
-  static const String _apiUrl = String.fromEnvironment(
-    'TELEMETRY_API_URL',
-    defaultValue: AppConstants.defaultTelemetryApiUrl,
-  );
-  static const String _apiKey = String.fromEnvironment('TELEMETRY_API_KEY');
+  String get _apiUrl => EnvConfig.telemetryApiUrl;
+  String get _apiKey => EnvConfig.telemetryApiKey;
 
   TelemetryRepository();
 
@@ -39,8 +36,8 @@ class TelemetryRepository {
 
     Future<void> fetchLatest() async {
       try {
-        final uri = Uri.parse(
-          '${_apiUrl.replaceAll(RegExp(r'/$'), '')}/latest/$deviceId',
+        final uri = Uri.parse(_apiUrl).replace(
+          queryParameters: {'action': 'latest', 'device_id': deviceId},
         );
         final response = await http.get(uri, headers: _headers);
         if (response.statusCode == 200) {
@@ -89,9 +86,14 @@ class TelemetryRepository {
     }
     if (deviceId.isEmpty) return [];
 
-    final uri = Uri.parse(
-      '${_apiUrl.replaceAll(RegExp(r'/$'), '')}/readings/$deviceId',
-    ).replace(queryParameters: {'start': '$startTs', 'end': '$endTs'});
+    final uri = Uri.parse(_apiUrl).replace(
+      queryParameters: {
+        'action': 'readings',
+        'device_id': deviceId,
+        'start': '$startTs',
+        'end': '$endTs',
+      },
+    );
     final response = await http.get(uri, headers: _headers);
     if (response.statusCode == 200) {
       final decoded = jsonDecode(response.body);

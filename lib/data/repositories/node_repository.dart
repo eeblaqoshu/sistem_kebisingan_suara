@@ -3,16 +3,13 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../../core/config/app_constants.dart';
+import '../../core/config/env_config.dart';
 import '../models/node_device.dart';
 
 /// Repository node dari perangkat ESP32 yang tercatat server.
 class NodeRepository {
-  static const String _apiUrl = String.fromEnvironment(
-    'TELEMETRY_API_URL',
-    defaultValue: AppConstants.defaultTelemetryApiUrl,
-  );
-  static const String _apiKey = String.fromEnvironment('TELEMETRY_API_KEY');
+  String get _apiUrl => EnvConfig.telemetryApiUrl;
+  String get _apiKey => EnvConfig.telemetryApiKey;
   final List<NodeDevice> _nodes = [];
 
   NodeRepository();
@@ -35,8 +32,8 @@ class NodeRepository {
 
     Future<void> fetchNodes() async {
       try {
-        final uri = Uri.parse(
-          '${_apiUrl.replaceAll(RegExp(r'/$'), '')}/nodes',
+        final uri = Uri.parse(_apiUrl).replace(
+          queryParameters: {'action': 'nodes'},
         );
         final response = await http.get(uri, headers: _headers);
         if (response.statusCode != 200) {
@@ -98,8 +95,8 @@ class NodeRepository {
     if (_apiUrl.isEmpty) {
       throw StateError('TELEMETRY_API_URL belum dikonfigurasi.');
     }
-    final uri = Uri.parse(
-      '${_apiUrl.replaceAll(RegExp(r'/$'), '')}/nodes/${node.deviceId}',
+    final uri = Uri.parse(_apiUrl).replace(
+      queryParameters: {'action': 'nodes', 'device_id': node.deviceId},
     );
     final response = await http.post(
       uri,
@@ -129,8 +126,8 @@ class NodeRepository {
     if (_apiUrl.isEmpty) {
       throw StateError('TELEMETRY_API_URL belum dikonfigurasi.');
     }
-    final uri = Uri.parse(
-      '${_apiUrl.replaceAll(RegExp(r'/$'), '')}/nodes/$deviceId',
+    final uri = Uri.parse(_apiUrl).replace(
+      queryParameters: {'action': 'nodes', 'device_id': deviceId},
     );
     final request = http.Request('DELETE', uri)..headers.addAll(_headers);
     final streamed = await request.send();

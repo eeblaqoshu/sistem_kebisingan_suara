@@ -9,6 +9,8 @@ class AppSettings {
   final bool notifyAnomaly;
   final bool notifyThreshold;
   final bool notifyOffline;
+  final String esp32Ip;
+  final bool useEsp32Direct;
 
   AppSettings({
     this.thresholdYellow = 55.0,
@@ -20,6 +22,8 @@ class AppSettings {
     this.notifyAnomaly = true,
     this.notifyThreshold = true,
     this.notifyOffline = true,
+    this.esp32Ip = '',
+    this.useEsp32Direct = false,
   });
 
   factory AppSettings.fromFirestore(Map<String, dynamic>? map) {
@@ -34,6 +38,8 @@ class AppSettings {
       notifyAnomaly: map['notifyAnomaly'] ?? true,
       notifyThreshold: map['notifyThreshold'] ?? true,
       notifyOffline: map['notifyOffline'] ?? true,
+      esp32Ip: map['esp32Ip']?.toString() ?? '',
+      useEsp32Direct: map['useEsp32Direct'] == true,
     );
   }
 
@@ -48,6 +54,8 @@ class AppSettings {
       'notifyAnomaly': notifyAnomaly,
       'notifyThreshold': notifyThreshold,
       'notifyOffline': notifyOffline,
+      'esp32Ip': esp32Ip,
+      'useEsp32Direct': useEsp32Direct,
     };
   }
 
@@ -61,6 +69,8 @@ class AppSettings {
     bool? notifyAnomaly,
     bool? notifyThreshold,
     bool? notifyOffline,
+    String? esp32Ip,
+    bool? useEsp32Direct,
   }) {
     return AppSettings(
       thresholdYellow: thresholdYellow ?? this.thresholdYellow,
@@ -72,6 +82,8 @@ class AppSettings {
       notifyAnomaly: notifyAnomaly ?? this.notifyAnomaly,
       notifyThreshold: notifyThreshold ?? this.notifyThreshold,
       notifyOffline: notifyOffline ?? this.notifyOffline,
+      esp32Ip: esp32Ip ?? this.esp32Ip,
+      useEsp32Direct: useEsp32Direct ?? this.useEsp32Direct,
     );
   }
 }

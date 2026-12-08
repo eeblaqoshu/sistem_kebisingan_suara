@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,8 +7,6 @@ import '../../core/config/app_constants.dart';
 import '../../providers/app_providers.dart';
 import '../../data/models/location_point.dart';
 import '../../data/services/nominatim_service.dart';
-import '../../data/services/location_service.dart';
-import '../../core/widgets/location_confirmation_dialog.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/category_badge.dart';
@@ -27,7 +23,8 @@ class SpatialMapScreen extends ConsumerStatefulWidget {
 class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   final MapController _mapController = MapController();
   final List<LatLng> _polylineTrack = [];
-  StreamSubscription? _locationSub;
+  LatLng? _lastValidEsp32Pos;
+  bool _hasCenteredOnEsp32 = false;
 
   double _lastGeocodedLat = 0.0;
   double _lastGeocodedLng = 0.0;
@@ -64,26 +61,10 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
   @override
   void initState() {
     super.initState();
-    // Periksa status lokasi GPS dan mulai listening stream realtime
-    LocationService().checkAndRequestLocation().then((status) {
-      if (status == LocationStatus.ready && mounted) {
-        setState(() {});
-        final lat = LocationService().currentLatitude;
-        final lng = LocationService().currentLongitude;
-        _mapController.move(LatLng(lat, lng), 16.5);
-      }
-    });
-
-    _locationSub = LocationService().positionStream.listen((position) {
-      if (mounted) {
-        setState(() {});
-      }
-    });
   }
 
   @override
   void dispose() {
-    _locationSub?.cancel();
     super.dispose();
   }
 
@@ -96,6 +77,7 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
     readingAsync.whenData((reading) {
       if (reading.isFresh && reading.hasValidGpsFix) {
         final point = LatLng(reading.latitude, reading.longitude);
+        _lastValidEsp32Pos = point;
         if (_polylineTrack.isEmpty || _polylineTrack.last != point) {
           _polylineTrack.add(point);
           if (_polylineTrack.length > 200) {
@@ -106,62 +88,89 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
     });
 
     final currentReading = readingAsync.value;
+    final hasEsp32Gps =
+        (currentReading != null &&
+            currentReading.isFresh &&
+            currentReading.hasValidGpsFix) ||
+        _lastValidEsp32Pos != null;
+
     final currentPos =
         (currentReading != null &&
             currentReading.isFresh &&
             currentReading.hasValidGpsFix)
         ? LatLng(currentReading.latitude, currentReading.longitude)
-        : (LocationService().hasValidGps
-              ? LatLng(
-                  LocationService().currentLatitude,
-                  LocationService().currentLongitude,
-                )
-              : const LatLng(
-                  AppConstants.defaultLatitude,
-                  AppConstants.defaultLongitude,
-                ));
+        : _lastValidEsp32Pos;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+    if (currentPos != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!_hasCenteredOnEsp32) {
+          _hasCenteredOnEsp32 = true;
+          try {
+            _mapController.move(currentPos, 16.5);
+          } catch (_) {}
+        }
         _updateAddressIfNeeded(currentPos.latitude, currentPos.longitude);
-      }
-    });
+      });
+    }
 
     return Scaffold(
       appBar: AppTheme.buildGradientAppBar(
         title: 'Peta Spasial Kebisingan',
-        subtitle: 'OpenStreetMap & Sebaran Titik',
+        subtitle: 'OpenStreetMap & GPS Rangkaian ESP32',
         actions: [
           IconButton(
             icon: const Icon(Icons.my_location),
-            tooltip: 'Pusatkan ke Lokasi GPS HP',
-            onPressed: () async {
-              final status = await LocationService().checkAndRequestLocation();
-              if (status != LocationStatus.ready) {
-                if (context.mounted) {
-                  showLocationConfirmationDialog(
-                    context,
-                    status: status,
-                    onRetry: () {
-                      if (mounted) {
-                        setState(() {});
-                        final lat = LocationService().currentLatitude;
-                        final lng = LocationService().currentLongitude;
-                        _mapController.move(LatLng(lat, lng), 17.0);
-                      }
-                    },
-                  );
-                }
+            tooltip: 'Pusatkan ke Lokasi GPS ESP32',
+            onPressed: () {
+              if (currentPos == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Menunggu GPS fix dari rangkaian ESP32...'),
+                  ),
+                );
                 return;
               }
-              final lat = LocationService().currentLatitude;
-              final lng = LocationService().currentLongitude;
-              _mapController.move(LatLng(lat, lng), 17.0);
+              _mapController.move(currentPos, 17.0);
             },
           ),
         ],
       ),
-      body: Stack(
+      body: !hasEsp32Gps || currentPos == null
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.gps_not_fixed,
+                      size: 48,
+                      color: AppTheme.textMuted,
+                    ),
+                    SizedBox(height: 12),
+                    Text(
+                      'Menunggu GPS fix dari rangkaian ESP32...',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      'Pastikan modul GPS NEO-6M pada ESP32 sudah mendapat sinyal satelit.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : Stack(
         children: [
           FlutterMap(
             mapController: _mapController,
@@ -222,44 +231,7 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
                     );
                   }),
 
-                  // Marker Indikator Posisi GPS Realtime HP Pengguna
-                  if (LocationService().hasValidGps)
-                    Marker(
-                      point: LatLng(
-                        LocationService().currentLatitude,
-                        LocationService().currentLongitude,
-                      ),
-                      width: 36,
-                      height: 36,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.blueAccent.withValues(alpha: 0.25),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Center(
-                          child: Container(
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(
-                              color: Colors.blueAccent,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 2.5,
-                              ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.blue.withValues(alpha: 0.5),
-                                  blurRadius: 6,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-
-                  // Marker Node Aktif Real-Time
+                  // Marker Node Aktif Real-Time (GPS ESP32)
                   if (currentReading != null &&
                       currentReading.isFresh &&
                       currentReading.hasValidGpsFix)
@@ -503,85 +475,6 @@ class _SpatialMapScreenState extends ConsumerState<SpatialMapScreen> {
                     ),
                   ),
                 ),
-
-                // Baris 3: Banner Peringatan jika Lokasi GPS HP Belum Terhubung/Aktif
-                if (!LocationService().hasValidGps) ...[
-                  const SizedBox(height: 6),
-                  Card(
-                    elevation: 3,
-                    color: Colors.amber.shade50,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(
-                        color: Colors.amber.shade700,
-                        width: 1.2,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.location_off_rounded,
-                            color: Colors.amber.shade900,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Lokasi GPS HP belum terhubung / aktif',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.amber.shade900,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () async {
-                              final status = await LocationService()
-                                  .checkAndRequestLocation();
-                              if (context.mounted) {
-                                showLocationConfirmationDialog(
-                                  context,
-                                  status: status,
-                                  onRetry: () {
-                                    if (mounted) {
-                                      setState(() {});
-                                      final lat =
-                                          LocationService().currentLatitude;
-                                      final lng =
-                                          LocationService().currentLongitude;
-                                      _mapController.move(
-                                        LatLng(lat, lng),
-                                        16.5,
-                                      );
-                                    }
-                                  },
-                                );
-                              }
-                            },
-                            child: const Text(
-                              'Aktifkan',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           ),

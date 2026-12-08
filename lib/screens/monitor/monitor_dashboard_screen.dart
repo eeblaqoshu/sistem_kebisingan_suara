@@ -124,8 +124,11 @@ class _MonitorDashboardScreenState
     final currentNode = nodes.isNotEmpty ? nodes.first : null;
 
     readingAsync.whenData((reading) {
-      if (reading.isFresh &&
-          (_recentReadings.isEmpty || _recentReadings.last.ts != reading.ts)) {
+      if (!reading.isFresh) return;
+
+      final isNewTimestamp =
+          _recentReadings.isEmpty || _recentReadings.last.ts != reading.ts;
+      if (isNewTimestamp) {
         if (_recentReadings.isNotEmpty) {
           _previousLeq = _recentReadings.last.leqDba;
         }
@@ -133,14 +136,20 @@ class _MonitorDashboardScreenState
         if (_recentReadings.length > 50) {
           _recentReadings.removeAt(0);
         }
-        // Rekam ke buffer sesi aktif
-        ref.read(sessionReadingsBufferProvider.notifier).addReading(reading);
+      }
 
-        // Jika reading membawa koordinat GPS aktual, sinkronkan ke kartu lokasi
-        if (reading.hasValidGpsFix) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (isNewTimestamp) {
+          ref.read(sessionReadingsBufferProvider.notifier).addReading(reading);
+        }
+        // Sinkronkan koordinat GPS ESP32 ke kartu lokasi & mini-map
+        if (reading.hasValidGpsFix &&
+            (_currentLat != reading.latitude ||
+                _currentLng != reading.longitude)) {
           _updateDynamicLocation(reading.latitude, reading.longitude);
         }
-      }
+      });
     });
 
     final currentReading = readingAsync.value;

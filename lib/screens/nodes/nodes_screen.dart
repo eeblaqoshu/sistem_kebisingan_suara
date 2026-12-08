@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/app_providers.dart';
 import '../../data/models/node_device.dart';
+import '../../data/services/esp32_http_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 
@@ -111,6 +112,14 @@ class NodesScreen extends ConsumerWidget {
                     );
                   },
                 ),
+
+              const SizedBox(height: 20),
+              const Text(
+                'Koneksi Hardware ESP32 (Wi-Fi Direct HTTP)',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const _Esp32ConnectionCard(),
 
               const SizedBox(height: 24),
               const Text(
@@ -223,6 +232,161 @@ class NodesScreen extends ConsumerWidget {
           ],
         );
       },
+    );
+  }
+}
+
+class _Esp32ConnectionCard extends ConsumerStatefulWidget {
+  const _Esp32ConnectionCard();
+
+  @override
+  ConsumerState<_Esp32ConnectionCard> createState() => _Esp32ConnectionCardState();
+}
+
+class _Esp32ConnectionCardState extends ConsumerState<_Esp32ConnectionCard> {
+  late final TextEditingController _ipCtrl;
+  bool _testing = false;
+  Esp32StatusSnapshot? _lastTest;
+
+  @override
+  void initState() {
+    super.initState();
+    final ip = ref.read(appSettingsProvider).esp32Ip;
+    _ipCtrl = TextEditingController(text: ip);
+  }
+
+  @override
+  void dispose() {
+    _ipCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connectEsp32() async {
+    final ip = Esp32HttpService.normalizeIp(_ipCtrl.text);
+    setState(() => _testing = true);
+    final snap = await Esp32HttpService().testConnection(ip);
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _lastTest = snap;
+    });
+
+    final settings = ref.read(appSettingsProvider);
+    if (snap.connected) {
+      ref.read(appSettingsProvider.notifier).updateSettings(
+            settings.copyWith(esp32Ip: snap.ip, useEsp32Direct: true),
+          );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Terhubung ke ESP32 (${snap.ip}) — ${snap.leqDba.toStringAsFixed(1)} dBA'),
+          backgroundColor: AppTheme.greenNormal,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(snap.error ?? 'Gagal terhubung ke ESP32'),
+          backgroundColor: AppTheme.redHigh,
+        ),
+      );
+    }
+  }
+
+  void _disconnectToDummy() {
+    final settings = ref.read(appSettingsProvider);
+    ref.read(appSettingsProvider.notifier).updateSettings(
+          settings.copyWith(useEsp32Direct: false),
+        );
+    setState(() => _lastTest = null);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Beralih ke Mode Simulasi (Dummy Telemetry)')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(appSettingsProvider);
+    final isDirect = settings.useEsp32Direct && settings.esp32Ip.isNotEmpty;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  isDirect ? Icons.wifi : Icons.sensors_outlined,
+                  color: isDirect ? AppTheme.greenNormal : AppTheme.primaryBlue,
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isDirect
+                        ? 'Mode Aktif: ESP32 Live (${settings.esp32Ip})'
+                        : 'Mode Aktif: Simulasi / Fallback',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Masukkan IP ESP32 yang tampil di LCD 1602 / Serial Monitor (pastikan HP & ESP32 di Wi-Fi yang sama: WIFI GRIYA PROSPERA BARU 3).',
+              style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _ipCtrl,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'Alamat IP ESP32',
+                hintText: 'Contoh: 192.168.1.45',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            if (_lastTest != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _lastTest!.connected
+                    ? 'OK: ${_lastTest!.leqDba.toStringAsFixed(1)} dBA | GPS: ${_lastTest!.gpsFix ? "FIX (${_lastTest!.satellites} sat)" : "Cari Sat"} | RSSI: ${_lastTest!.rssi} dBm'
+                    : 'Error: ${_lastTest!.error}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: _lastTest!.connected ? AppTheme.greenNormal : AppTheme.redHigh,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (isDirect)
+                  TextButton(
+                    onPressed: _testing ? null : _disconnectToDummy,
+                    child: const Text('Pakai Simulasi'),
+                  ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  onPressed: _testing ? null : _connectEsp32,
+                  icon: _testing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.link, size: 16),
+                  label: Text(_testing ? 'Menghubungkan...' : 'Hubungkan ESP32'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
