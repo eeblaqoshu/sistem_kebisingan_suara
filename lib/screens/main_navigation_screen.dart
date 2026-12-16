@@ -21,6 +21,8 @@ class MainNavigationScreen extends ConsumerStatefulWidget {
 }
 
 class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
+  bool _isEndingSession = false;
+
   final List<Widget> _screens = const [
     MonitorDashboardScreen(),
     SpatialMapScreen(),
@@ -44,7 +46,15 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
               onEndSessionPressed: () => _confirmEndSession(context, activeSession),
               onAddEventPressed: () => _showAddEventDialog(context),
             ),
-          Expanded(child: _screens[currentIndex]),
+          Expanded(
+            child: activeSession != null
+                ? MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    child: _screens[currentIndex],
+                  )
+                : _screens[currentIndex],
+          ),
         ],
       ),
       floatingActionButton: activeSession == null
@@ -156,52 +166,258 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
   }
 
   void _confirmEndSession(BuildContext context, MeasurementSession session) {
+    final lstmSummary = ref.read(lstmLiveSummaryProvider);
+    final readingsPreview = ref.read(sessionReadingsBufferProvider);
+    final hasAnomaly = lstmSummary.anomalyCount > 0;
+    final accentColor = hasAnomaly
+        ? AppTheme.purpleAnomaly
+        : AppTheme.primaryBlue;
+
     showDialog(
       context: context,
       builder: (dialogCtx) {
         return AlertDialog(
-          title: const Text('Akhiri Sesi Pengukuran?'),
-          content: const Text(
-            'Sesi akan diakhiri dan seluruh 9 bagian laporan logaritmik beserta kesimpulan otomatis akan segera dihitung.',
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+          title: const Text(
+            'Akhiri Sesi Pengukuran?',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.darkBlue,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Sesi akan diakhiri dan laporan 9 bagian beserta hasil analisis LSTM Autoencoder akan langsung ditampilkan.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: AppTheme.textMuted,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: hasAnomaly ? AppTheme.purpleBg : AppTheme.softBlueBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: accentColor.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            Icons.psychology_rounded,
+                            size: 16,
+                            color: accentColor,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Pratinjau Output LSTM Sesi',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.darkBlue,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 16, color: Colors.black12),
+                    _buildDialogMetricRow(
+                      'Sampel Terekam',
+                      '${readingsPreview.length} titik',
+                    ),
+                    _buildDialogMetricRow(
+                      'Total Anomali',
+                      '${lstmSummary.anomalyCount} kejadian',
+                      valueColor: hasAnomaly
+                          ? AppTheme.purpleAnomaly
+                          : AppTheme.greenNormal,
+                    ),
+                    _buildDialogMetricRow(
+                      'Rincian Anomali',
+                      '${lstmSummary.pointAnomalyCount} Point • ${lstmSummary.collectiveAnomalyCount} Collective',
+                    ),
+                    _buildDialogMetricRow(
+                      'RMSE Rata-rata / Maks',
+                      '${lstmSummary.meanRmse.toStringAsFixed(2)} / ${lstmSummary.maxRmse.toStringAsFixed(2)} dBA',
+                    ),
+                    _buildDialogMetricRow(
+                      'Ambang Batas RMSE',
+                      '${lstmSummary.threshold.toStringAsFixed(2)} dBA',
+                      isLast: true,
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              child: const Text('Lanjutkan Sesi'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.redHigh, foregroundColor: Colors.white),
-              onPressed: () async {
-                Navigator.pop(dialogCtx);
-                final readings = ref.read(sessionReadingsBufferProvider);
-                final events = ref.read(sessionRepoProvider).activeEvents;
-
-                final report = await ref.read(sessionRepoProvider).endSession(
-                      sessionReadings: readings,
-                      locationName: 'Area Pengukuran',
-                    );
-
-                await ref.read(activeSessionProvider.notifier).endSession();
-                ref.invalidate(reportHistoryProvider);
-
-                if (!context.mounted) return;
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ReportDetailScreen(
-                      session: session,
-                      report: report,
-                      events: events,
-                      readings: readings,
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(dialogCtx),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      'Lanjutkan',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                );
-              },
-              child: const Text('Akhiri & Bentuk Laporan'),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.redHigh,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: () async {
+                      if (_isEndingSession) return;
+                      _isEndingSession = true;
+                      Navigator.pop(dialogCtx);
+
+                      try {
+                        final readings = List.of(
+                          ref.read(sessionReadingsBufferProvider),
+                        );
+                        final sessionRepo = ref.read(sessionRepoProvider);
+
+                        // 1. Finalisasi sesi & hitung laporan 9 bagian secara instan (0 ms)
+                        final bundle = sessionRepo.finalizeActiveSessionLocally(
+                          sessionReadings: readings,
+                          locationName: 'Area Pengukuran',
+                        );
+
+                        // 2. Hentikan state sesi aktif di UI & bersihkan buffer seketika
+                        await ref
+                            .read(activeSessionProvider.notifier)
+                            .endSession();
+                        ref.read(sessionReadingsBufferProvider.notifier).clear();
+                        ref.invalidate(activeEventsProvider);
+                        ref.invalidate(reportHistoryProvider);
+
+                        // 3. Simpan ke MySQL di latar belakang agar tidak menahan penutupan sesi
+                        sessionRepo.persistBundleToMysql(bundle).then((_) {
+                          if (mounted) {
+                            ref.invalidate(reportHistoryProvider);
+                          }
+                        });
+
+                        if (!context.mounted) return;
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ReportDetailScreen(
+                              session: bundle.session,
+                              report: bundle.report,
+                              events: bundle.events,
+                              readings: bundle.readings,
+                            ),
+                          ),
+                        );
+                      } catch (e) {
+                        // Pastikan UI tetap sinkron dengan repository bila terjadi error tak terduga
+                        ref.read(activeSessionProvider.notifier).refresh();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('Gagal mengakhiri sesi: $e'),
+                            ),
+                          );
+                        }
+                      } finally {
+                        _isEndingSession = false;
+                      }
+                    },
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Akhiri & Laporan',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildDialogMetricRow(
+    String label,
+    String value, {
+    Color? valueColor,
+    bool isLast = false,
+  }) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 5,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 5,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: valueColor ?? AppTheme.darkBlue,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

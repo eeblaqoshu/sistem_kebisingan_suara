@@ -1,10 +1,36 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/models/noise_reading.dart';
+import '../data/services/lstm_anomaly_service.dart';
 import 'repository_providers.dart';
 import 'node_providers.dart';
+import 'session_providers.dart';
 
-// Real-time Telemetry Stream Provider untuk Node Terpilih
-final latestReadingStreamProvider = StreamProvider.autoDispose<NoiseReading>((ref) {
+/// State Notifier ringkasan live hasil inferensi LSTM Autoencoder
+class LstmLiveSummaryNotifier extends Notifier<LstmLiveSummary> {
+  @override
+  LstmLiveSummary build() {
+    final service = ref.watch(lstmAnomalyServiceProvider);
+    return service.currentSummary;
+  }
+
+  void update(LstmLiveSummary summary) {
+    state = summary;
+  }
+
+  void reset(LstmLiveSummary summary) {
+    state = summary;
+  }
+}
+
+final lstmLiveSummaryProvider =
+    NotifierProvider<LstmLiveSummaryNotifier, LstmLiveSummary>(
+      LstmLiveSummaryNotifier.new,
+    );
+
+// Real-time Telemetry Stream Provider untuk Node Terpilih (diperkaya inferensi on-device LSTM Autoencoder)
+final latestReadingStreamProvider = StreamProvider.autoDispose<NoiseReading>((
+  ref,
+) {
   var selectedNode = ref.watch(selectedNodeIdProvider);
   if (selectedNode.isEmpty) {
     selectedNode = ref.watch(
@@ -16,19 +42,30 @@ final latestReadingStreamProvider = StreamProvider.autoDispose<NoiseReading>((re
   }
   final repo = ref.watch(telemetryRepoProvider);
   final sessionRepo = ref.watch(sessionRepoProvider);
+  final lstmService = ref.watch(lstmAnomalyServiceProvider);
 
-  final stream = repo.streamLatestReading(selectedNode);
+  final rawStream = repo.streamLatestReading(selectedNode);
 
-  // Sambungkan pembacaan ke session repo untuk auto event debouncing
-  final sub = stream.listen((reading) {
-    sessionRepo.processTelemetryForAutoEvents(reading);
+  return rawStream.asyncMap((rawReading) async {
+    if (!lstmService.isLoaded) {
+      await lstmService.ensureLoaded();
+    }
+
+    final eval = lstmService.evaluate(rawReading);
+    final enriched = eval.reading;
+
+    ref.read(lstmLiveSummaryProvider.notifier).update(eval.summary);
+
+    if (enriched.isFresh) {
+      sessionRepo.processTelemetryForAutoEvents(enriched);
+      final activeSess = ref.read(activeSessionProvider);
+      if (activeSess != null) {
+        ref.read(sessionReadingsBufferProvider.notifier).addReading(enriched);
+      }
+    }
+
+    return enriched;
   });
-
-  ref.onDispose(() {
-    sub.cancel();
-  });
-
-  return stream;
 });
 
 // Riwayat pembacaan sesi aktif (in-memory buffer untuk grafik dan kalkulasi laporan)
@@ -37,6 +74,15 @@ class SessionReadingsBufferNotifier extends Notifier<List<NoiseReading>> {
   List<NoiseReading> build() => [];
 
   void addReading(NoiseReading reading) {
+    final existingIdx = state.indexWhere(
+      (r) => r.ts == reading.ts && r.deviceId == reading.deviceId,
+    );
+    if (existingIdx != -1) {
+      final updated = [...state];
+      updated[existingIdx] = reading;
+      state = updated;
+      return;
+    }
     state = [...state, reading];
   }
 
@@ -47,5 +93,5 @@ class SessionReadingsBufferNotifier extends Notifier<List<NoiseReading>> {
 
 final sessionReadingsBufferProvider =
     NotifierProvider<SessionReadingsBufferNotifier, List<NoiseReading>>(
-  SessionReadingsBufferNotifier.new,
-);
+      SessionReadingsBufferNotifier.new,
+    );

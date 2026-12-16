@@ -122,10 +122,16 @@ class ExportService {
             _buildKeyValue('Distribusi Kategori', 'Hijau (Normal): ${report.pctGreen}%, Kuning (Sedang): ${report.pctYellow}%, Merah (Tinggi): ${report.pctRed}%'),
             pw.SizedBox(height: 8),
 
-            // 5. Analisis Anomali TinyML
-            _buildSectionHeader('5. Analisis Anomali TinyML'),
+            // 5. Analisis Anomali LSTM Autoencoder
+            _buildSectionHeader('5. Output Analisis Anomali LSTM Autoencoder'),
+            _buildKeyValue('Model Deteksi', report.lstmModelName),
+            _buildKeyValue('Total Sampel Dievaluasi', '${report.lstmEvaluatedCount} titik'),
             _buildKeyValue('Total Anomali Terdeteksi', '${report.anomalyCount} kejadian'),
             _buildKeyValue('Rincian Anomali', 'Point Anomaly: ${report.anomalyBreakdown['point'] ?? 0}, Collective Anomaly: ${report.anomalyBreakdown['collective'] ?? 0}'),
+            if (report.hasLstmSummary) ...[
+              _buildKeyValue('Rata-rata / Maks RMSE', '${report.lstmMeanRmse.toStringAsFixed(2)} dBA / ${report.lstmMaxRmse.toStringAsFixed(2)} dBA (Ambang: ${report.lstmThreshold.toStringAsFixed(2)} dBA)'),
+              _buildKeyValue('Rata-rata Latensi Inferensi', '${report.lstmAvgLatencyMs.toStringAsFixed(2)} ms / jendela'),
+            ],
             pw.SizedBox(height: 8),
 
             // 6. Kondisi Akhir & Perbandingan
@@ -190,7 +196,21 @@ class ExportService {
     required List<SessionEvent> events,
   }) async {
     final List<List<dynamic>> rows = [
-      ['Timestamp (Epoch)', 'Timestamp (ISO)', 'Device ID', 'Leq (dBA)', 'Kategori', 'Is Anomaly', 'Anomaly Type', 'GPS Fix', 'Latitude', 'Longitude'],
+      [
+        'Timestamp (Epoch)',
+        'Timestamp (ISO)',
+        'Device ID',
+        'Leq (dBA)',
+        'Kategori',
+        'Is Anomaly',
+        'Anomaly Type',
+        'LSTM Pred (dBA)',
+        'LSTM RMSE (dBA)',
+        'LSTM Latency (ms)',
+        'GPS Fix',
+        'Latitude',
+        'Longitude',
+      ],
       ...readings.map((r) => [
         r.ts,
         r.timestampIso,
@@ -199,6 +219,9 @@ class ExportService {
         r.category,
         r.isAnomaly,
         r.anomalyType,
+        r.lstmPredictedDba ?? '',
+        r.lstmRmse ?? '',
+        r.lstmLatencyMs ?? '',
         r.gpsFix,
         r.latitude,
         r.longitude,

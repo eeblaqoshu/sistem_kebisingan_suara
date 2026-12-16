@@ -51,3 +51,4 @@ app.*.map.json
 
 # Local environment config (each teammate keeps their own .env)
 .env
+LAPORAN_GEOLEQ_ESP32.docx

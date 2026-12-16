@@ -93,6 +93,36 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
+                color: AppTheme.purpleBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: AppTheme.purpleAnomaly.withValues(alpha: 0.3),
+                ),
+              ),
+              child: const Row(
+                children: [
+                  Icon(
+                    Icons.psychology_rounded,
+                    size: 18,
+                    color: AppTheme.purpleAnomaly,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Model LSTM Autoencoder (1-Layer, 16 Unit) akan aktif mengevaluasi anomali & RMSE secara real-time selama sesi.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.textDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
                 color: AppTheme.yellowBg,
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -146,6 +176,12 @@ class _StartSessionDialogState extends ConsumerState<StartSessionDialog> {
                   thresholdSnapshot: thresholdSnapshot,
                 );
 
+            final lstmService = ref.read(lstmAnomalyServiceProvider);
+            await lstmService.ensureLoaded();
+            lstmService.resetSessionState();
+            ref.read(lstmLiveSummaryProvider.notifier).reset(
+                  lstmService.currentSummary,
+                );
             ref.read(sessionReadingsBufferProvider.notifier).clear();
             if (context.mounted) {
               Navigator.pop(context);
