@@ -31,6 +31,35 @@ class SessionReport {
   final String? updatedAt;
   final String? createdBy;
 
+  Map<String, dynamic>? get lstmSnapshot {
+    final raw = thresholdSnapshot['lstm'];
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    return null;
+  }
+
+  bool get hasLstmSummary => lstmSnapshot != null;
+
+  double get lstmMeanRmse =>
+      (lstmSnapshot?['meanRmse'] as num?)?.toDouble() ?? 0.0;
+
+  double get lstmMaxRmse =>
+      (lstmSnapshot?['maxRmse'] as num?)?.toDouble() ?? 0.0;
+
+  double get lstmThreshold =>
+      (lstmSnapshot?['threshold'] as num?)?.toDouble() ?? 3.5;
+
+  double get lstmAvgLatencyMs =>
+      (lstmSnapshot?['avgLatencyMs'] as num?)?.toDouble() ?? 0.0;
+
+  int get lstmEvaluatedCount =>
+      (lstmSnapshot?['evaluatedCount'] as num?)?.toInt() ?? sampleCount;
+
+  String get lstmModelName =>
+      lstmSnapshot?['modelName']?.toString() ??
+      'LSTM Autoencoder (1-Layer, 16 Unit)';
+
   SessionReport({
     required this.sessionId,
     required this.nodeIds,

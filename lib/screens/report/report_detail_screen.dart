@@ -146,16 +146,10 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
             ),
             const SizedBox(height: 12),
 
-            // 5. Analisis Anomali
+            // 5. Analisis Anomali & Output LSTM Autoencoder
             _buildSectionCard(
-              title: '5. Analisis Anomali TinyML',
-              child: Column(
-                children: [
-                  _buildRow('Total Anomali', '${rep.anomalyCount} kejadian', highlightColor: AppTheme.purpleAnomaly),
-                  _buildRow('Point Anomaly', '${rep.anomalyBreakdown['point'] ?? 0} kejadian'),
-                  _buildRow('Collective Anomaly', '${rep.anomalyBreakdown['collective'] ?? 0} kejadian'),
-                ],
-              ),
+              title: '5. Output Analisis LSTM Autoencoder',
+              child: _buildLstmReportSection(rep, widget.readings),
             ),
             const SizedBox(height: 12),
 
@@ -176,7 +170,7 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
             _buildSectionCard(
               title: '7 & 8. Spasial OSM & Grafik Tren',
               child: const Text(
-                'Data spasial dan jejak koordinat GPS tersinkronisasi dalam basis data Firestore & RTDB.',
+                'Data spasial, jejak koordinat GPS, serta hasil inferensi anomali LSTM tersinkronisasi pada basis data MySQL (geoleq_db) dan arsip sesi.',
                 style: TextStyle(fontSize: 12),
               ),
             ),
@@ -292,6 +286,198 @@ class _ReportDetailScreenState extends ConsumerState<ReportDetailScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildLstmReportSection(
+    SessionReport rep,
+    List<NoiseReading> readings,
+  ) {
+    final pointCount = rep.anomalyBreakdown['point'] ?? 0;
+    final collectiveCount = rep.anomalyBreakdown['collective'] ?? 0;
+    final evaluatedCount = rep.lstmEvaluatedCount;
+    final anomalyRatePct = evaluatedCount > 0
+        ? (rep.anomalyCount / evaluatedCount * 100).toStringAsFixed(1)
+        : '0.0';
+    final hasAnomaly = rep.anomalyCount > 0;
+    final anomalyReadings = readings.where((r) => r.isAnomaly).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Banner Status Hasil Analisis LSTM
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: hasAnomaly ? AppTheme.purpleBg : AppTheme.greenBg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: (hasAnomaly
+                      ? AppTheme.purpleAnomaly
+                      : AppTheme.greenNormal)
+                  .withValues(alpha: 0.35),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                hasAnomaly
+                    ? Icons.warning_amber_rounded
+                    : Icons.verified_rounded,
+                size: 20,
+                color: hasAnomaly
+                    ? AppTheme.purpleAnomaly
+                    : AppTheme.greenNormal,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hasAnomaly
+                          ? 'Terdeteksi ${rep.anomalyCount} Anomali Akustik ($anomalyRatePct%)'
+                          : 'Pola Kebisingan Normal (0 Anomali)',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: hasAnomaly
+                            ? AppTheme.purpleAnomaly
+                            : AppTheme.greenNormal,
+                      ),
+                    ),
+                    Text(
+                      rep.lstmModelName,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        _buildRow('Sampel Dievaluasi LSTM', '$evaluatedCount titik'),
+        _buildRow(
+          'Total Anomali Terdeteksi',
+          '${rep.anomalyCount} kejadian ($anomalyRatePct%)',
+          isBold: true,
+          highlightColor:
+              hasAnomaly ? AppTheme.purpleAnomaly : AppTheme.greenNormal,
+        ),
+        _buildRow(
+          'Point Anomaly (Lonjakan/Drop Sesaat)',
+          '$pointCount kejadian',
+        ),
+        _buildRow(
+          'Collective Anomaly (Penyimpangan Beruntun)',
+          '$collectiveCount kejadian',
+        ),
+        if (rep.hasLstmSummary) ...[
+          const Divider(height: 14, color: AppTheme.borderBlue),
+          _buildRow(
+            'Rata-rata RMSE Rekonstruksi',
+            '${rep.lstmMeanRmse.toStringAsFixed(2)} dBA',
+            isBold: true,
+            highlightColor: AppTheme.primaryBlue,
+          ),
+          _buildRow(
+            'RMSE Maksimum (Puncak Error)',
+            '${rep.lstmMaxRmse.toStringAsFixed(2)} dBA (Ambang ${rep.lstmThreshold.toStringAsFixed(2)} dBA)',
+            highlightColor: rep.lstmMaxRmse > rep.lstmThreshold
+                ? AppTheme.purpleAnomaly
+                : AppTheme.textDark,
+          ),
+          _buildRow(
+            'Rata-rata Latensi Inferensi',
+            '${rep.lstmAvgLatencyMs.toStringAsFixed(2)} ms / jendela',
+          ),
+        ],
+        if (anomalyReadings.isNotEmpty) ...[
+          const Divider(height: 16, color: AppTheme.borderBlue),
+          const Text(
+            'Log Titik Anomali LSTM (Maks. 10 Teratas):',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.darkBlue,
+            ),
+          ),
+          const SizedBox(height: 6),
+          ...anomalyReadings.take(10).map((r) {
+            final isCollective = r.anomalyType == 'collective';
+            final tagColor =
+                isCollective ? AppTheme.redHigh : AppTheme.purpleAnomaly;
+            final predTxt = r.lstmPredictedDba != null
+                ? 'Pred ${r.lstmPredictedDba!.toStringAsFixed(1)}'
+                : '';
+            final rmseTxt = r.lstmRmse != null
+                ? 'RMSE ${r.lstmRmse!.toStringAsFixed(2)}'
+                : '';
+            final detailParts = [
+              if (predTxt.isNotEmpty) predTxt,
+              if (rmseTxt.isNotEmpty) rmseTxt,
+            ].join(' • ');
+
+            return Container(
+              margin: const EdgeInsets.only(bottom: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceLight,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: tagColor.withValues(alpha: 0.28)),
+              ),
+              child: Row(
+                children: [
+                  Text(
+                    Formatters.formatTimeOnly(r.ts),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.darkBlue,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${r.leqDba.toStringAsFixed(1)} dBA${detailParts.isNotEmpty ? " ($detailParts)" : ""}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.textDark,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tagColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      isCollective ? 'COLLECTIVE' : 'POINT',
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: tagColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 

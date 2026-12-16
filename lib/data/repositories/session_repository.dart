@@ -106,26 +106,45 @@ class SessionRepository {
   /// Memproses pembacaan telemetri untuk auto-event (dengan debouncing dan histeresis 1.5 dBA)
   void processTelemetryForAutoEvents(NoiseReading reading) {
     if (_activeSession == null || _activeSession!.status != 'active') return;
-    if (!_activeSession!.nodeIds.contains(reading.deviceId)) return;
+    if (_activeSession!.nodeIds.isNotEmpty &&
+        !_activeSession!.nodeIds.contains(reading.deviceId)) {
+      return;
+    }
 
     final nowTs = reading.ts;
 
-    // 1. Cek Anomali TinyML
+    // 1. Cek Anomali LSTM Autoencoder
     if (reading.isAnomaly) {
+      final eventId = 'evt_anom_${nowTs}_${reading.deviceId}';
+      if (_activeEvents.any((e) => e.id == eventId)) return;
+
+      final rmseInfo = reading.lstmRmse != null
+          ? ' | RMSE: ${reading.lstmRmse!.toStringAsFixed(2)} dBA'
+              '${reading.lstmThreshold != null ? " (Ambang ${reading.lstmThreshold!.toStringAsFixed(2)})" : ""}'
+          : '';
+      final predInfo = reading.lstmPredictedDba != null
+          ? ' | Prediksi: ${reading.lstmPredictedDba!.toStringAsFixed(1)} dBA'
+          : '';
+
       final anomalyEvent = SessionEvent(
-        id: 'evt_anom_${nowTs}_${reading.deviceId}',
+        id: eventId,
         sessionId: _activeSession!.id,
         ts: nowTs,
         type: 'auto',
         kind: 'anomaly',
         title:
-            'Anomali ${reading.anomalyType.toUpperCase()} Terdeteksi (${reading.leqDba} dBA)',
-        notes: 'Terdeteksi oleh model edge LSTM Autoencoder',
+            'Anomali ${reading.anomalyType.toUpperCase()} Terdeteksi (${reading.leqDba.toStringAsFixed(1)} dBA)',
+        notes: 'LSTM Autoencoder$predInfo$rmseInfo',
         deviceId: reading.deviceId,
         data: {
           'leq': reading.leqDba,
           'anomaly_type': reading.anomalyType,
           'category': reading.category,
+          if (reading.lstmPredictedDba != null)
+            'lstm_pred_dba': reading.lstmPredictedDba,
+          if (reading.lstmRmse != null) 'lstm_rmse': reading.lstmRmse,
+          if (reading.lstmThreshold != null)
+            'lstm_threshold': reading.lstmThreshold,
         },
       );
       _activeEvents.add(anomalyEvent);
@@ -163,12 +182,12 @@ class SessionRepository {
     }
   }
 
-  /// Mengakhiri sesi pengukuran & menghitung otomatis seluruh 9 bagian laporan logaritmik
-  Future<SessionReport> endSession({
+  /// Mengakhiri sesi secara instan di memori & menghitung seluruh 9 bagian laporan logaritmik + LSTM
+  SavedReportBundle finalizeActiveSessionLocally({
     required List<NoiseReading> sessionReadings,
     String userConclusion = '',
     String locationName = 'Area Pengukuran',
-  }) async {
+  }) {
     if (_activeSession == null) {
       throw Exception('Tidak ada sesi yang sedang aktif.');
     }
@@ -179,9 +198,9 @@ class SessionRepository {
       endTs: endTs,
     );
 
-    // Filter bacaan yang sesuai rentang sesi
+    // Filter bacaan yang sesuai rentang sesi (dengan toleransi kecil clock skew ESP32/server)
     final readings = sessionReadings
-        .where((r) => r.ts >= currentSession.startTs && r.ts <= endTs)
+        .where((r) => r.ts >= currentSession.startTs - 5 && r.ts <= endTs + 30)
         .toList();
 
     final int sampleCount = readings.length;
@@ -236,7 +255,7 @@ class SessionRepository {
     // 7. Hitung Delta Leq
     final double deltaLeq = AcousticMath.computeDeltaLeq(baselineLeq, finalLeq);
 
-    // 8. Rincian Anomali
+    // 8. Rincian Anomali & Ringkasan Inferensi LSTM Autoencoder
     final anomalyReadings = readings.where((r) => r.isAnomaly).toList();
     final int pointCount = anomalyReadings
         .where((r) => r.anomalyType == 'point')
@@ -244,6 +263,50 @@ class SessionRepository {
     final int collectiveCount = anomalyReadings
         .where((r) => r.anomalyType == 'collective')
         .length;
+
+    final lstmEvaluated = readings.where((r) => r.lstmRmse != null).toList();
+    double? lstmMeanRmse;
+    double? lstmMaxRmse;
+    double? lstmThreshold;
+    double? lstmAvgLatencyMs;
+
+    if (lstmEvaluated.isNotEmpty) {
+      double rmseSum = 0.0;
+      double maxRmse = 0.0;
+      double latSum = 0.0;
+      for (final r in lstmEvaluated) {
+        final rmse = r.lstmRmse ?? 0.0;
+        rmseSum += rmse;
+        if (rmse > maxRmse) maxRmse = rmse;
+        latSum += r.lstmLatencyMs ?? 0.0;
+      }
+      lstmMeanRmse = double.parse(
+        (rmseSum / lstmEvaluated.length).toStringAsFixed(2),
+      );
+      lstmMaxRmse = double.parse(maxRmse.toStringAsFixed(2));
+      lstmThreshold = lstmEvaluated.last.lstmThreshold ?? 3.5;
+      lstmAvgLatencyMs = double.parse(
+        (latSum / lstmEvaluated.length).toStringAsFixed(2),
+      );
+    }
+
+    final reportThresholdSnapshot = Map<String, dynamic>.from(
+      currentSession.thresholdSnapshot,
+    );
+    if (lstmEvaluated.isNotEmpty) {
+      reportThresholdSnapshot['lstm'] = {
+        'modelName': 'LSTM Autoencoder (1-Layer, 16 Unit, Tanh)',
+        'evaluatedCount': lstmEvaluated.length,
+        'meanRmse': lstmMeanRmse,
+        'maxRmse': lstmMaxRmse,
+        'threshold': lstmThreshold,
+        'avgLatencyMs': lstmAvgLatencyMs,
+        'anomalyRatePct': double.parse(
+          ((anomalyReadings.length / lstmEvaluated.length) * 100)
+              .toStringAsFixed(1),
+        ),
+      };
+    }
 
     // 9. Generate Kesimpulan Otomatis Deterministik (FR-9)
     final int durationMinutes = ((endTs - currentSession.startTs) / 60)
@@ -262,6 +325,9 @@ class SessionRepository {
       pointAnomalyCount: pointCount,
       collectiveAnomalyCount: collectiveCount,
       pctRed: pctRed,
+      lstmMeanRmse: lstmMeanRmse,
+      lstmMaxRmse: lstmMaxRmse,
+      lstmThreshold: lstmThreshold,
     );
 
     final report = SessionReport(
@@ -290,7 +356,7 @@ class SessionRepository {
       anomalyBreakdown: {'point': pointCount, 'collective': collectiveCount},
       autoConclusion: autoConclusion,
       userConclusion: userConclusion,
-      thresholdSnapshot: currentSession.thresholdSnapshot,
+      thresholdSnapshot: reportThresholdSnapshot,
       calibSnapshot: currentSession.calibSnapshot,
       createdAt: DateTime.now().toUtc().toIso8601String(),
     );
@@ -306,17 +372,35 @@ class SessionRepository {
     _reportsMap[currentSession.id] = report;
     _localReportBundles.insert(0, bundle);
     _activeSession = null;
+    _activeEvents.clear();
 
-    if (mysqlService != null) {
-      try {
-        await mysqlService!.saveSessionReportBundle(bundle);
-        _lastDbError = null;
-      } catch (e) {
-        _lastDbError = e.toString();
-      }
+    return bundle;
+  }
+
+  /// Menyimpan bundel laporan ke MySQL secara asinkron tanpa menahan penutupan sesi di UI
+  Future<void> persistBundleToMysql(SavedReportBundle bundle) async {
+    if (mysqlService == null) return;
+    try {
+      await mysqlService!.saveSessionReportBundle(bundle);
+      _lastDbError = null;
+    } catch (e) {
+      _lastDbError = e.toString();
     }
+  }
 
-    return report;
+  /// Mengakhiri sesi pengukuran & menghitung otomatis seluruh 9 bagian laporan logaritmik
+  Future<SessionReport> endSession({
+    required List<NoiseReading> sessionReadings,
+    String userConclusion = '',
+    String locationName = 'Area Pengukuran',
+  }) async {
+    final bundle = finalizeActiveSessionLocally(
+      sessionReadings: sessionReadings,
+      userConclusion: userConclusion,
+      locationName: locationName,
+    );
+    await persistBundleToMysql(bundle);
+    return bundle.report;
   }
 
   /// Mengambil daftar laporan analisis dari MySQL (fallback ke cache lokal jika MySQL belum terhubung)

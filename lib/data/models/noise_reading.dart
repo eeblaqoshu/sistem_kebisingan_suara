@@ -14,6 +14,10 @@ class NoiseReading {
   final String category; // 'green', 'yellow', 'red'
   final bool isAnomaly;
   final String anomalyType; // 'normal', 'point', 'collective'
+  final double? lstmPredictedDba;
+  final double? lstmRmse;
+  final double? lstmThreshold;
+  final double? lstmLatencyMs;
   final bool gpsFix;
   final double latitude;
   final double longitude;
@@ -38,10 +42,46 @@ class NoiseReading {
     required this.category,
     required this.isAnomaly,
     required this.anomalyType,
+    this.lstmPredictedDba,
+    this.lstmRmse,
+    this.lstmThreshold,
+    this.lstmLatencyMs,
     required this.gpsFix,
     required this.latitude,
     required this.longitude,
   });
+
+  NoiseReading copyWith({
+    String? category,
+    bool? isAnomaly,
+    String? anomalyType,
+    double? lstmPredictedDba,
+    double? lstmRmse,
+    double? lstmThreshold,
+    double? lstmLatencyMs,
+  }) {
+    return NoiseReading(
+      deviceId: deviceId,
+      ts: ts,
+      timestampIso: timestampIso,
+      leqDba: leqDba,
+      micDb: micDb,
+      micP2P: micP2P,
+      micAvgRaw: micAvgRaw,
+      satellites: satellites,
+      wifiRssi: wifiRssi,
+      category: category ?? this.category,
+      isAnomaly: isAnomaly ?? this.isAnomaly,
+      anomalyType: anomalyType ?? this.anomalyType,
+      lstmPredictedDba: lstmPredictedDba ?? this.lstmPredictedDba,
+      lstmRmse: lstmRmse ?? this.lstmRmse,
+      lstmThreshold: lstmThreshold ?? this.lstmThreshold,
+      lstmLatencyMs: lstmLatencyMs ?? this.lstmLatencyMs,
+      gpsFix: gpsFix,
+      latitude: latitude,
+      longitude: longitude,
+    );
+  }
 
   factory NoiseReading.fromMap(Map<dynamic, dynamic> map, {String? deviceId}) {
     double readDouble(List<String> keys) {
@@ -169,6 +209,10 @@ class NoiseReading {
       'category': category,
       'is_anomaly': isAnomaly,
       'anomaly_type': anomalyType,
+      if (lstmPredictedDba != null) 'lstm_pred_dba': lstmPredictedDba,
+      if (lstmRmse != null) 'lstm_rmse': lstmRmse,
+      if (lstmThreshold != null) 'lstm_threshold': lstmThreshold,
+      if (lstmLatencyMs != null) 'lstm_latency_ms': lstmLatencyMs,
       'gps_fix': gpsFix,
       'latitude': latitude,
       'longitude': longitude,

@@ -16,6 +16,9 @@ class AutoConclusionGenerator {
     required int pointAnomalyCount,
     required int collectiveAnomalyCount,
     required double pctRed,
+    double? lstmMeanRmse,
+    double? lstmMaxRmse,
+    double? lstmThreshold,
   }) {
     // 1. Kategori Leq Periode
     String categoryLabel;
@@ -53,15 +56,23 @@ class AutoConclusionGenerator {
     final String lmaxSentence =
         'Lmax ${lmax.toStringAsFixed(1).replaceAll('.', ',')} dBA$lmaxTimeStr.';
 
-    // 4. Anomali & Zona Merah
+    // 4. Anomali LSTM & Zona Merah
     final String pctRedStr = pctRed.toStringAsFixed(0);
+    String rmseSuffix = '';
+    if (lstmMeanRmse != null && lstmMaxRmse != null && lstmThreshold != null) {
+      final meanStr = lstmMeanRmse.toStringAsFixed(2).replaceAll('.', ',');
+      final maxStr = lstmMaxRmse.toStringAsFixed(2).replaceAll('.', ',');
+      final thrStr = lstmThreshold.toStringAsFixed(2).replaceAll('.', ',');
+      rmseSuffix =
+          ' (LSTM Autoencoder: rata-rata RMSE $meanStr dBA, maks $maxStr dBA, ambang $thrStr dBA)';
+    }
     String anomalySentence;
     if (anomalyCount > 0) {
       anomalySentence =
-          'Terdeteksi $anomalyCount anomali ($pointAnomalyCount point, $collectiveAnomalyCount collective); $pctRedStr% waktu berada di kategori tinggi.';
+          'Terdeteksi $anomalyCount anomali ($pointAnomalyCount point, $collectiveAnomalyCount collective)$rmseSuffix; $pctRedStr% waktu berada di kategori tinggi.';
     } else {
       anomalySentence =
-          'Tidak terdeteksi anomali akustik; $pctRedStr% waktu berada di kategori tinggi.';
+          'Tidak terdeteksi anomali akustik$rmseSuffix; $pctRedStr% waktu berada di kategori tinggi.';
     }
 
     final String leqPeriodStr = leqPeriod.toStringAsFixed(1).replaceAll('.', ',');

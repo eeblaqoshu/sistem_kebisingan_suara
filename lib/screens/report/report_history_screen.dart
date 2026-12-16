@@ -301,6 +301,11 @@ class _ReportHistoryScreenState extends ConsumerState<ReportHistoryScreen> {
                   _buildMetricChip(Icons.timer_outlined, '$durationMin mnt'),
                   _buildMetricChip(Icons.trending_up, 'Lmax ${r.lmax.toStringAsFixed(1)}'),
                   _buildMetricChip(Icons.warning_amber_rounded, '${r.anomalyCount} Anomali'),
+                  if (r.hasLstmSummary)
+                    _buildMetricChip(
+                      Icons.psychology_rounded,
+                      'RMSE ${r.lstmMeanRmse.toStringAsFixed(2)}',
+                    ),
                   _buildMetricChip(Icons.dataset_outlined, '${r.sampleCount} Sampel'),
                 ],
               ),

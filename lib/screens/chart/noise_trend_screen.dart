@@ -9,6 +9,7 @@ import '../../providers/app_providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/models/noise_reading.dart';
+import '../../data/services/lstm_anomaly_service.dart';
 
 /// Layar Tab 3: Grafik Tren Kebisingan fl_chart (FR-4)
 class NoiseTrendScreen extends ConsumerStatefulWidget {
@@ -52,6 +53,7 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
     final events = ref.watch(activeEventsProvider);
     final settings = ref.watch(appSettingsProvider);
     final activeSession = ref.watch(activeSessionProvider);
+    final lstmSummary = ref.watch(lstmLiveSummaryProvider);
     final nodes = nodesAsync.value ?? [];
     final deviceId = selectedNodeId.isNotEmpty
         ? selectedNodeId
@@ -122,10 +124,17 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
               spots: spots,
               thresholdYellow: settings.thresholdYellow,
               thresholdRed: settings.thresholdRed,
-              anomalyCount: stats.anomalyCount,
+              anomalyCount: lstmSummary.evaluatedCount > 0
+                  ? lstmSummary.anomalyCount
+                  : stats.anomalyCount,
               loading: _historyLoading,
               error: _historyError,
               deviceId: deviceId,
+            ),
+            const SizedBox(height: 14),
+            _buildUnifiedLstmAnomalyPanel(
+              summary: lstmSummary,
+              isSessionActive: activeSession != null,
             ),
             if (events.isNotEmpty) ...[
               const SizedBox(height: 14),
@@ -726,7 +735,10 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                               final index = touched.spotIndex;
                               final r = readings[index];
                               final anomalyNote = r.isAnomaly
-                                  ? ' • Anomali'
+                                  ? ' • Anomali ${r.anomalyType.toUpperCase()}'
+                                  : '';
+                              final rmseLine = r.lstmRmse != null
+                                  ? '\nRMSE LSTM: ${r.lstmRmse!.toStringAsFixed(2)} dBA'
                                   : '';
                               return LineTooltipItem(
                                 '${Formatters.formatDb(r.leqDba)} dBA$anomalyNote\n',
@@ -737,7 +749,8 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
                                 ),
                                 children: [
                                   TextSpan(
-                                    text: Formatters.formatTimeOnly(r.ts),
+                                    text:
+                                        '${Formatters.formatTimeOnly(r.ts)}$rmseLine',
                                     style: TextStyle(
                                       color: Colors.white.withValues(
                                         alpha: 0.78,
@@ -822,6 +835,513 @@ class _NoiseTrendScreenState extends ConsumerState<NoiseTrendScreen> {
               fontWeight: FontWeight.w600,
               color: dotColor,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUnifiedLstmAnomalyPanel({
+    required LstmLiveSummary summary,
+    required bool isSessionActive,
+  }) {
+    final latest = summary.latestResult;
+    final bool isAnomaly = latest?.isAnomaly ?? false;
+    final bool isWarmup = latest?.isWarmup ?? true;
+
+    final Color badgeColor = isAnomaly
+        ? AppTheme.purpleAnomaly
+        : (isWarmup ? AppTheme.primaryBlue : AppTheme.greenNormal);
+    final Color badgeBg = isAnomaly
+        ? AppTheme.purpleBg
+        : (isWarmup ? AppTheme.softBlueBg : AppTheme.greenBg);
+
+    final String statusLabel = latest == null
+        ? 'MENUNGGU'
+        : isWarmup
+            ? 'KALIBRASI ${latest.windowFillCount}/${latest.windowCapacity}'
+            : isAnomaly
+                ? (latest.anomalyType == 'collective' ? 'COLLECTIVE' : 'POINT')
+                : 'NORMAL';
+
+    final double rmseRatio = latest != null && latest.threshold > 0
+        ? (latest.rmse / (latest.threshold * 1.5)).clamp(0.0, 1.0)
+        : 0.0;
+
+    final double anomalyPct = summary.evaluatedCount > 0
+        ? (summary.anomalyCount / summary.evaluatedCount) * 100
+        : 0.0;
+
+    final double residualDba = latest != null
+        ? (latest.actualDba - latest.predictedDba).abs()
+        : 0.0;
+
+    final recentLogs = summary.recentResults.reversed.take(5).toList();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isAnomaly
+              ? AppTheme.purpleAnomaly.withValues(alpha: 0.5)
+              : isSessionActive
+                  ? AppTheme.primaryBlue.withValues(alpha: 0.35)
+                  : const Color(0xFFE8ECF2),
+          width: isAnomaly ? 1.5 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (isAnomaly ? AppTheme.purpleAnomaly : AppTheme.primaryBlue)
+                .withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header Terpadu Anomali TinyML & LSTM (utuh tanpa titik-titik)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(
+                  isAnomaly
+                      ? Icons.warning_amber_rounded
+                      : Icons.psychology_rounded,
+                  color: badgeColor,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Anomali TinyML & Output LSTM',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.darkBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'LSTM Autoencoder 1-Layer, 16 Unit (Tanh) • Mobile Edge',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            statusLabel,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: badgeColor,
+                            ),
+                          ),
+                        ),
+                        if (isSessionActive)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.darkBlue,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'SESI AKTIF',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // Ringkasan 3 Kolom Anomali TinyML (dipusatkan dari Monitor)
+          Row(
+            children: [
+              Expanded(
+                child: _buildAnomalyCounterBox(
+                  label: 'Total Anomali',
+                  count: summary.anomalyCount,
+                  sublabel: '${anomalyPct.toStringAsFixed(1)}% sampel',
+                  accent: summary.anomalyCount > 0
+                      ? AppTheme.purpleAnomaly
+                      : AppTheme.greenNormal,
+                  bg: summary.anomalyCount > 0
+                      ? AppTheme.purpleBg
+                      : AppTheme.greenBg,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildAnomalyCounterBox(
+                  label: 'Point',
+                  count: summary.pointAnomalyCount,
+                  sublabel: 'Lonjakan sesaat',
+                  accent: AppTheme.purpleAnomaly,
+                  bg: AppTheme.purpleBg,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildAnomalyCounterBox(
+                  label: 'Collective',
+                  count: summary.collectiveAnomalyCount,
+                  sublabel: 'Pola beruntun',
+                  accent: AppTheme.redHigh,
+                  bg: AppTheme.redBg,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Grid 2x2 Detail Output Inferensi LSTM
+          Row(
+            children: [
+              Expanded(
+                child: _buildLstmDetailBox(
+                  label: 'Aktual vs Prediksi',
+                  value: latest != null
+                      ? '${latest.actualDba.toStringAsFixed(1)} → ${latest.predictedDba.toStringAsFixed(1)} dBA'
+                      : '--',
+                  subtext: latest != null
+                      ? 'Selisih: ${residualDba.toStringAsFixed(2)} dBA'
+                      : 'Menunggu data',
+                  valueColor: AppTheme.darkBlue,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildLstmDetailBox(
+                  label: 'RMSE / Ambang Batas',
+                  value: latest != null
+                      ? '${latest.rmse.toStringAsFixed(2)} / ${latest.threshold.toStringAsFixed(2)} dBA'
+                      : '-- / ${summary.threshold.toStringAsFixed(2)} dBA',
+                  subtext: latest != null
+                      ? (isAnomaly ? 'Di atas ambang' : 'Di bawah ambang')
+                      : 'Threshold terkalibrasi',
+                  valueColor: isAnomaly
+                      ? AppTheme.purpleAnomaly
+                      : AppTheme.greenNormal,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _buildLstmDetailBox(
+                  label: 'Rata-rata / Maks RMSE',
+                  value: summary.evaluatedCount > 0
+                      ? '${summary.meanRmse.toStringAsFixed(2)} / ${summary.maxRmse.toStringAsFixed(2)} dBA'
+                      : '--',
+                  subtext: 'Error rekonstruksi sesi',
+                  valueColor: AppTheme.textDark,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildLstmDetailBox(
+                  label: 'Latensi & Sampel',
+                  value: latest != null
+                      ? '${latest.latencyMs.toStringAsFixed(2)} ms • ${summary.evaluatedCount} data'
+                      : '0 data',
+                  subtext: summary.evaluatedCount > 0
+                      ? 'Rata-rata ${summary.avgLatencyMs.toStringAsFixed(2)} ms/jendela'
+                      : 'Inferensi on-device',
+                  valueColor: AppTheme.primaryBlue,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Progress bar visual Error Rekonstruksi (RMSE) - tanpa titik-titik & bebas overflow
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                const Text(
+                  'Error Rekonstruksi (RMSE)',
+                  style: TextStyle(fontSize: 10.5, color: AppTheme.textMuted),
+                ),
+                Text(
+                  latest != null
+                      ? (isAnomaly
+                          ? 'Melewati ambang (${latest.threshold.toStringAsFixed(2)} dBA)'
+                          : 'Dalam batas normal')
+                      : 'Menunggu telemetri',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: badgeColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: rmseRatio,
+              minHeight: 7,
+              backgroundColor: AppTheme.softBlueBg,
+              valueColor: AlwaysStoppedAnimation<Color>(badgeColor),
+            ),
+          ),
+
+          // Log 5 Inferensi LSTM Terbaru
+          if (recentLogs.isNotEmpty) ...[
+            const Divider(height: 22, color: AppTheme.borderBlue),
+            const Text(
+              'Log Inferensi LSTM Terbaru',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.darkBlue,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ...recentLogs.map((item) {
+              final Color itemColor = item.isAnomaly
+                  ? (item.anomalyType == 'collective'
+                      ? AppTheme.redHigh
+                      : AppTheme.purpleAnomaly)
+                  : (item.isWarmup
+                      ? AppTheme.primaryBlue
+                      : AppTheme.greenNormal);
+              final String tagText = item.isWarmup
+                  ? 'KALIBRASI'
+                  : item.isAnomaly
+                      ? (item.anomalyType == 'collective'
+                          ? 'COLLECTIVE'
+                          : 'POINT')
+                      : 'NORMAL';
+
+              return Container(
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceLight,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: item.isAnomaly
+                        ? itemColor.withValues(alpha: 0.3)
+                        : AppTheme.borderBlue.withValues(alpha: 0.55),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      Formatters.formatTimeOnly(item.ts),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.darkBlue,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${item.actualDba.toStringAsFixed(1)} → ${item.predictedDba.toStringAsFixed(1)} dBA • RMSE ${item.rmse.toStringAsFixed(2)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textDark,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: itemColor.withValues(alpha: 0.13),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        tagText,
+                        style: TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w700,
+                          color: itemColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+
+          const SizedBox(height: 8),
+          // Penjelasan Ringkas Interpretasi LSTM
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: AppTheme.softBlueBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.borderBlue),
+            ),
+            child: Text(
+              'Keterangan: Model LSTM merekonstruksi jendela 8 sampel dBA. '
+              'Jika RMSE > ${summary.threshold.toStringAsFixed(2)} dBA selama 1–2 sampel dicatat sebagai Point Anomaly (lonjakan/drop sesaat), '
+              'dan ≥3 sampel beruntun sebagai Collective Anomaly (penyimpangan pola).',
+              style: const TextStyle(
+                fontSize: 10.5,
+                height: 1.4,
+                color: AppTheme.darkBlue,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAnomalyCounterBox({
+    required String label,
+    required int count,
+    required String sublabel,
+    required Color accent,
+    required Color bg,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: accent,
+            ),
+          ),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: accent,
+              ),
+            ),
+          ),
+          Text(
+            sublabel,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 9.5, color: AppTheme.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLstmDetailBox({
+    required String label,
+    required String value,
+    required String subtext,
+    required Color valueColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceLight,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderBlue.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
+          ),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: valueColor,
+              ),
+            ),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            subtext,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 9.5, color: AppTheme.textMuted),
           ),
         ],
       ),

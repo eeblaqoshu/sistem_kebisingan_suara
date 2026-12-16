@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../../core/config/app_constants.dart';
 import '../../providers/app_providers.dart';
 import '../../data/models/noise_reading.dart';
+import '../../data/services/lstm_anomaly_service.dart';
 import '../../data/services/nominatim_service.dart';
 import '../../core/widgets/acoustic_metric_card.dart';
 import '../../core/widgets/sparkline_widget.dart';
@@ -119,6 +120,8 @@ class _MonitorDashboardScreenState
   Widget build(BuildContext context) {
     final nodesAsync = ref.watch(nodesStreamProvider);
     final readingAsync = ref.watch(latestReadingStreamProvider);
+    final lstmSummary = ref.watch(lstmLiveSummaryProvider);
+    final activeSession = ref.watch(activeSessionProvider);
 
     final nodes = nodesAsync.value ?? [];
     final currentNode = nodes.isNotEmpty ? nodes.first : null;
@@ -140,7 +143,7 @@ class _MonitorDashboardScreenState
 
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (isNewTimestamp) {
+        if (isNewTimestamp && activeSession != null) {
           ref.read(sessionReadingsBufferProvider.notifier).addReading(reading);
         }
         // Sinkronkan koordinat GPS ESP32 ke kartu lokasi & mini-map
@@ -156,11 +159,13 @@ class _MonitorDashboardScreenState
     final isOnline = currentNode?.isOnline ?? false;
     final connectionError = nodesAsync.error ?? readingAsync.error;
 
-    // Perhitungan Lmax & Anomali
+    // Perhitungan Lmax & Anomali (prioritaskan ringkasan LSTM aktif)
     final double lmaxToday = _recentReadings.isNotEmpty
         ? _recentReadings.map((r) => r.leqDba).reduce((a, b) => a > b ? a : b)
         : 0.0;
-    final int anomalyCount = _recentReadings.where((r) => r.isAnomaly).length;
+    final int anomalyCount = lstmSummary.evaluatedCount > 0
+        ? lstmSummary.anomalyCount
+        : _recentReadings.where((r) => r.isAnomaly).length;
 
     return Scaffold(
       appBar: AppTheme.buildGradientAppBar(
@@ -350,90 +355,105 @@ class _MonitorDashboardScreenState
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: Colors.grey.withValues(alpha: 0.16),
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.02),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () {
+                        ref.read(navigationIndexProvider.notifier).setIndex(2);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: Colors.grey.withValues(alpha: 0.16),
                           ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(6),
-                                decoration: BoxDecoration(
-                                  color:
-                                      (anomalyCount > 0
-                                              ? AppTheme.purpleAnomaly
-                                              : AppTheme.greenNormal)
-                                          .withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(8),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.02),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (anomalyCount > 0
+                                                ? AppTheme.purpleAnomaly
+                                                : AppTheme.greenNormal)
+                                            .withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Icon(
+                                    anomalyCount > 0
+                                        ? Icons.warning_amber_rounded
+                                        : Icons.psychology_rounded,
+                                    color: anomalyCount > 0
+                                        ? AppTheme.purpleAnomaly
+                                        : AppTheme.greenNormal,
+                                    size: 16,
+                                  ),
                                 ),
-                                child: Icon(
-                                  anomalyCount > 0
-                                      ? Icons.warning_amber_rounded
-                                      : Icons.psychology_rounded,
+                                const SizedBox(width: 8),
+                                const Expanded(
+                                  child: Text(
+                                    'Anomali TinyML',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                '$anomalyCount Terdeteksi',
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
                                   color: anomalyCount > 0
                                       ? AppTheme.purpleAnomaly
                                       : AppTheme.greenNormal,
-                                  size: 16,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              const Expanded(
-                                child: Text(
-                                  'Anomali TinyML',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.textMuted,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '$anomalyCount Terdeteksi',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
-                                color: anomalyCount > 0
-                                    ? AppTheme.purpleAnomaly
-                                    : AppTheme.greenNormal,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${lstmSummary.pointAnomalyCount} Point • ${lstmSummary.collectiveAnomalyCount} Collective',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppTheme.textMuted,
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          const Text(
-                            'Edge AI Inference',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: AppTheme.textMuted,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 14),
+
+              // 2b. Kartu Ringkas Output Real-Time LSTM Autoencoder (tautan ke detail di Grafik)
+              _buildLstmLiveCard(
+                summary: lstmSummary,
+                isSessionActive: activeSession != null,
               ),
               const SizedBox(height: 14),
 
@@ -724,6 +744,306 @@ class _MonitorDashboardScreenState
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildLstmLiveCard({
+    required LstmLiveSummary summary,
+    required bool isSessionActive,
+  }) {
+    final latest = summary.latestResult;
+    final bool isAnomaly = latest?.isAnomaly ?? false;
+    final bool isWarmup = latest?.isWarmup ?? true;
+
+    final Color badgeColor = isAnomaly
+        ? AppTheme.purpleAnomaly
+        : (isWarmup ? AppTheme.primaryBlue : AppTheme.greenNormal);
+    final Color badgeBg = isAnomaly
+        ? AppTheme.purpleBg
+        : (isWarmup ? AppTheme.softBlueBg : AppTheme.greenBg);
+
+    final String statusLabel = latest == null
+        ? 'MENUNGGU'
+        : isWarmup
+            ? 'KALIBRASI ${latest.windowFillCount}/${latest.windowCapacity}'
+            : isAnomaly
+                ? (latest.anomalyType == 'collective' ? 'COLLECTIVE' : 'POINT')
+                : 'NORMAL';
+
+    final double rmseRatio = latest != null && latest.threshold > 0
+        ? (latest.rmse / (latest.threshold * 1.5)).clamp(0.0, 1.0)
+        : 0.0;
+
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isAnomaly
+              ? AppTheme.purpleAnomaly.withValues(alpha: 0.5)
+              : isSessionActive
+                  ? AppTheme.primaryBlue.withValues(alpha: 0.35)
+                  : AppTheme.borderBlue,
+          width: isAnomaly ? 1.5 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: (isAnomaly ? AppTheme.purpleAnomaly : AppTheme.primaryBlue)
+                .withValues(alpha: 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  isAnomaly
+                      ? Icons.warning_amber_rounded
+                      : Icons.psychology_rounded,
+                  color: badgeColor,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Output LSTM Autoencoder',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.darkBlue,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      '1-Layer, 16 Unit (Tanh) • Mobile Edge',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeBg,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            statusLabel,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: badgeColor,
+                            ),
+                          ),
+                        ),
+                        if (isSessionActive)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.darkBlue,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'SESI AKTIF',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _buildLstmMiniMetric(
+                  label: 'Aktual vs Prediksi',
+                  value: latest != null
+                      ? '${latest.actualDba.toStringAsFixed(1)} → ${latest.predictedDba.toStringAsFixed(1)} dBA'
+                      : '--',
+                  valueColor: AppTheme.darkBlue,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildLstmMiniMetric(
+                  label: 'RMSE / Ambang Batas',
+                  value: latest != null
+                      ? '${latest.rmse.toStringAsFixed(2)} / ${latest.threshold.toStringAsFixed(2)} dBA'
+                      : '-- / ${summary.threshold.toStringAsFixed(2)} dBA',
+                  valueColor: isAnomaly
+                      ? AppTheme.purpleAnomaly
+                      : AppTheme.greenNormal,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _buildLstmMiniMetric(
+                  label: 'Rata-rata / Maks RMSE',
+                  value: summary.evaluatedCount > 0
+                      ? '${summary.meanRmse.toStringAsFixed(2)} / ${summary.maxRmse.toStringAsFixed(2)} dBA'
+                      : '--',
+                  valueColor: AppTheme.textDark,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildLstmMiniMetric(
+                  label: 'Latensi & Sampel',
+                  value: latest != null
+                      ? '${latest.latencyMs.toStringAsFixed(2)} ms • ${summary.evaluatedCount} data'
+                      : '0 data',
+                  valueColor: AppTheme.primaryBlue,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                const Text(
+                  'Error Rekonstruksi (RMSE)',
+                  style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
+                ),
+                Text(
+                  latest != null
+                      ? (isAnomaly
+                          ? 'Melewati ambang (${latest.threshold.toStringAsFixed(2)} dBA)'
+                          : 'Dalam batas normal')
+                      : 'Menunggu telemetri',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: badgeColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: rmseRatio,
+              minHeight: 7,
+              backgroundColor: AppTheme.softBlueBg,
+              valueColor: AlwaysStoppedAnimation<Color>(badgeColor),
+            ),
+          ),
+          const SizedBox(height: 10),
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () {
+              ref.read(navigationIndexProvider.notifier).setIndex(2);
+            },
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    'Lihat Detail LSTM & Anomali di Grafik',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.primaryBlue,
+                    ),
+                  ),
+                  SizedBox(width: 6),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 15,
+                    color: AppTheme.primaryBlue,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLstmMiniMetric({
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceLight,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppTheme.borderBlue.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
+          ),
+          const SizedBox(height: 3),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: valueColor,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
